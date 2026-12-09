@@ -71,6 +71,10 @@ create index if not exists idx_checkins_week_key on public.checkins(week_key);
 create index if not exists idx_encouragements_mission on public.mission_encouragements(mission_id);
 create index if not exists idx_daily_readings_date on public.daily_readings(reading_date);
 
+-- Permissões de tabela para a chave pública (anon / publishable)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+
 -- Permissões (RLS simplificado para grupo fechado e confiável)
 alter table public.access_tokens enable row level security;
 alter table public.participants enable row level security;
