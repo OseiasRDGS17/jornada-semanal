@@ -1,0 +1,786 @@
+import { AppConfig } from './config.js';
+import { normalizePhone, toIsoDate } from './dateUtils.js';
+
+const KEYS = {
+  missions: `${AppConfig.storagePrefix}_missions`,
+  tokens: `${AppConfig.storagePrefix}_tokens`,
+  participants: `${AppConfig.storagePrefix}_participants`,
+  checkins: `${AppConfig.storagePrefix}_checkins`,
+  dailyReadings: `${AppConfig.storagePrefix}_daily_readings`,
+  session: `${AppConfig.storagePrefix}_session`,
+};
+
+/**
+ * Gera um identificador único simples para o modo local.
+ * @param {string} prefix
+ * @returns {string}
+ */
+function generateId(prefix) {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Lê e desserializa um valor do localStorage com fallback seguro.
+ * @template T
+ * @param {string} key
+ * @param {T} fallback
+ * @returns {T}
+ */
+function readLocal(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Salva um valor serializado no localStorage.
+ * @param {string} key
+ * @param {unknown} value
+ * @returns {void}
+ */
+function writeLocal(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+/**
+ * Serviço de dados híbrido: funciona imediatamente em modo local (localStorage)
+ * e migra automaticamente para o Supabase quando as credenciais são preenchidas em config.js.
+ */
+export class DataService {
+  constructor() {
+    this.supabase = null;
+    this.cloudMode = false;
+  }
+
+  /**
+   * Inicializa o cliente Supabase (se configurado) ou prepara os dados iniciais locais.
+   * @returns {Promise<void>}
+   */
+  async init() {
+    if (AppConfig.supabaseUrl && AppConfig.supabaseAnonKey) {
+      const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
+      this.supabase = createClient(AppConfig.supabaseUrl, AppConfig.supabaseAnonKey);
+      this.cloudMode = true;
+      return;
+    }
+
+    this.cloudMode = false;
+    this.#seedLocalDataIfNeeded();
+  }
+
+  /**
+   * Indica se o aplicativo está conectado ao Supabase na nuvem.
+   * @returns {boolean}
+   */
+  isCloudMode() {
+    return this.cloudMode;
+  }
+
+  /**
+   * Cria missões e token de exemplo no primeiro uso em modo local.
+   * @returns {void}
+   */
+  #seedLocalDataIfNeeded() {
+    if (!localStorage.getItem(KEYS.missions)) {
+      writeLocal(KEYS.missions, AppConfig.defaultMissions);
+    }
+
+    if (!localStorage.getItem(KEYS.tokens)) {
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 14);
+      writeLocal(KEYS.tokens, [
+        {
+          id: generateId('tok'),
+          code: AppConfig.defaultTokenCode,
+          expiresAt: expiresAt.toISOString(),
+          active: true,
+        },
+      ]);
+    }
+
+    if (!localStorage.getItem(KEYS.participants)) {
+      writeLocal(KEYS.participants, []);
+    }
+
+    if (!localStorage.getItem(KEYS.checkins)) {
+      writeLocal(KEYS.checkins, []);
+    }
+
+    if (!localStorage.getItem(KEYS.dailyReadings)) {
+      writeLocal(KEYS.dailyReadings, [
+        {
+          id: generateId('read'),
+          readingDate: toIsoDate(new Date()),
+          title: AppConfig.defaultDailyReading.title,
+          content: AppConfig.defaultDailyReading.content,
+          citation: AppConfig.defaultDailyReading.citation,
+        },
+      ]);
+    }
+  }
+
+  /**
+   * Recupera a sessão atual do participante salva no navegador.
+   * @returns {{id: string, phone: string, nickname: string} | null}
+   */
+  getSession() {
+    return readLocal(KEYS.session, null);
+  }
+
+  /**
+   * Encerra a sessão local do participante.
+   * @returns {void}
+   */
+  clearSession() {
+    localStorage.removeItem(KEYS.session);
+  }
+
+  /**
+   * Valida se um token de acesso existe, está ativo e dentro da validade.
+   * @param {string} rawCode
+   * @returns {Promise<{valid: boolean, reason?: string}>}
+   */
+  async validateToken(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) {
+      return { valid: false, reason: 'Informe o código de acesso recebido no WhatsApp.' };
+    }
+
+    if (this.cloudMode) {
+      const { data, error } = await this.supabase
+        .from('access_tokens')
+        .select('id, code, expires_at, active')
+        .eq('code', code)
+        .maybeSingle();
+
+      if (error) {
+        return { valid: false, reason: 'Não foi possível validar o código agora. Tente novamente.' };
+      }
+      if (!data || !data.active) {
+        return { valid: false, reason: 'Código de acesso não encontrado ou desativado.' };
+      }
+      if (data.expires_at && new Date(data.expires_at) < new Date()) {
+        return { valid: false, reason: 'Este código expirou. Peça o novo link no grupo.' };
+      }
+      return { valid: true };
+    }
+
+    const tokens = readLocal(KEYS.tokens, []);
+    const found = tokens.find((item) => item.code.toUpperCase() === code);
+    if (!found || !found.active) {
+      return { valid: false, reason: `Código inválido. No modo local, use "${AppConfig.defaultTokenCode}" ou crie um na aba Organizar.` };
+    }
+    if (found.expiresAt && new Date(found.expiresAt) < new Date()) {
+      return { valid: false, reason: 'Este código expirou. Peça o novo link no grupo.' };
+    }
+    return { valid: true };
+  }
+
+  /**
+   * Realiza o acesso do participante validando o token e evitando duplicidade pelo celular.
+   * @param {{tokenCode: string, phone: string, nickname: string}} params
+   * @returns {Promise<{id: string, phone: string, nickname: string}>}
+   */
+  async loginParticipant({ tokenCode, phone, nickname }) {
+    const tokenCheck = await this.validateToken(tokenCode);
+    if (!tokenCheck.valid) {
+      throw new Error(tokenCheck.reason);
+    }
+
+    const normalized = normalizePhone(phone);
+    if (normalized.length < 10 || normalized.length > 13) {
+      throw new Error('Informe um número de celular válido com DDD (ex.: 11 99999-9999).');
+    }
+
+    const cleanNickname = String(nickname || '').trim();
+
+    if (this.cloudMode) {
+      const { data: existing, error: selectErr } = await this.supabase
+        .from('participants')
+        .select('id, phone, nickname')
+        .eq('phone', normalized)
+        .maybeSingle();
+
+      if (selectErr) throw new Error('Erro ao consultar cadastro no servidor.');
+
+      let participant = existing;
+      if (!participant) {
+        const { data: created, error: insertErr } = await this.supabase
+          .from('participants')
+          .insert({ phone: normalized, nickname: cleanNickname })
+          .select('id, phone, nickname')
+          .single();
+
+        if (insertErr) throw new Error('Erro ao registrar participante.');
+        participant = created;
+      } else if (cleanNickname && cleanNickname !== participant.nickname) {
+        const { data: updated } = await this.supabase
+          .from('participants')
+          .update({ nickname: cleanNickname })
+          .eq('id', participant.id)
+          .select('id, phone, nickname')
+          .single();
+        if (updated) participant = updated;
+      }
+
+      writeLocal(KEYS.session, participant);
+      return participant;
+    }
+
+    const participants = readLocal(KEYS.participants, []);
+    let participant = participants.find((p) => p.phone === normalized);
+
+    if (!participant) {
+      participant = {
+        id: generateId('usr'),
+        phone: normalized,
+        nickname: cleanNickname,
+      };
+      participants.push(participant);
+    } else if (cleanNickname) {
+      participant.nickname = cleanNickname;
+    }
+
+    writeLocal(KEYS.participants, participants);
+    writeLocal(KEYS.session, participant);
+    return participant;
+  }
+
+  /**
+   * Lista as missões cadastradas juntamente com seus incentivos vinculados.
+   * @param {{includeInactive?: boolean}} [options]
+   * @returns {Promise<Array<{id: string, title: string, description: string, type: 'weekly'|'fixed', targetDays: number, active: boolean, encouragements: Array<{id: string, text: string, citation: string}>}>>}
+   */
+  async getMissions({ includeInactive = false } = {}) {
+    if (this.cloudMode) {
+      let query = this.supabase
+        .from('missions')
+        .select('id, title, description, type, target_days, active, mission_encouragements(id, text, citation)')
+        .order('created_at', { ascending: true });
+
+      if (!includeInactive) {
+        query = query.eq('active', true);
+      }
+
+      const { data, error } = await query;
+      if (error) throw new Error('Não foi possível carregar as missões.');
+
+      return (data || []).map((row) => ({
+        id: row.id,
+        title: row.title,
+        description: row.description || '',
+        type: row.type,
+        targetDays: row.target_days || 7,
+        active: row.active,
+        encouragements: (row.mission_encouragements || []).map((enc) => ({
+          id: enc.id,
+          text: enc.text,
+          citation: enc.citation || '',
+        })),
+      }));
+    }
+
+    const missions = readLocal(KEYS.missions, []).map((m) => ({
+      ...m,
+      encouragements: Array.isArray(m.encouragements) ? m.encouragements : [],
+    }));
+    return includeInactive ? missions : missions.filter((m) => m.active);
+  }
+
+  /**
+   * Busca todos os registros de check-in de uma semana específica.
+   * @param {string} weekKey
+   * @returns {Promise<Array<{participantId: string, missionId: string, weekKey: string, dateStr: string}>>}
+   */
+  async getWeekCheckins(weekKey) {
+    if (this.cloudMode) {
+      const { data, error } = await this.supabase
+        .from('checkins')
+        .select('participant_id, mission_id, week_key, checkin_date')
+        .eq('week_key', weekKey);
+
+      if (error) throw new Error('Não foi possível carregar os registros da semana.');
+
+      return (data || []).map((row) => ({
+        participantId: row.participant_id,
+        missionId: row.mission_id,
+        weekKey: row.week_key,
+        dateStr: row.checkin_date,
+      }));
+    }
+
+    const checkins = readLocal(KEYS.checkins, []);
+    return checkins.filter((c) => c.weekKey === weekKey);
+  }
+
+  /**
+   * Marca ou desmarca a realização de uma missão em um dia específico.
+   * @param {{participantId: string, missionId: string, weekKey: string, dateStr: string}} params
+   * @returns {Promise<boolean>} Retorna true se ficou marcado, false se foi desmarcado.
+   */
+  async toggleCheckin({ participantId, missionId, weekKey, dateStr }) {
+    if (this.cloudMode) {
+      const { data: existing, error: selectErr } = await this.supabase
+        .from('checkins')
+        .select('id')
+        .eq('participant_id', participantId)
+        .eq('mission_id', missionId)
+        .eq('checkin_date', dateStr)
+        .maybeSingle();
+
+      if (selectErr) throw new Error('Erro ao atualizar marcação.');
+
+      if (existing) {
+        const { error: delErr } = await this.supabase
+          .from('checkins')
+          .delete()
+          .eq('id', existing.id);
+        if (delErr) throw new Error('Erro ao desmarcar dia.');
+        return false;
+      }
+
+      const { error: insErr } = await this.supabase.from('checkins').insert({
+        participant_id: participantId,
+        mission_id: missionId,
+        week_key: weekKey,
+        checkin_date: dateStr,
+      });
+      if (insErr) throw new Error('Erro ao registrar dia.');
+      return true;
+    }
+
+    const checkins = readLocal(KEYS.checkins, []);
+    const existingIndex = checkins.findIndex(
+      (c) =>
+        c.participantId === participantId &&
+        c.missionId === missionId &&
+        c.dateStr === dateStr,
+    );
+
+    if (existingIndex >= 0) {
+      checkins.splice(existingIndex, 1);
+      writeLocal(KEYS.checkins, checkins);
+      return false;
+    }
+
+    checkins.push({ participantId, missionId, weekKey, dateStr });
+    writeLocal(KEYS.checkins, checkins);
+    return true;
+  }
+
+  /**
+   * Calcula o resumo coletivo e anônimo da semana (sem nomes nem rankings).
+   * @param {string} weekKey
+   * @returns {Promise<{activeParticipants: number, totalCheckins: number, missions: Array<{id: string, title: string, type: string, targetDays: number, participantsCount: number, completedGoalCount: number, totalCheckins: number}>}>}
+   */
+  async getCollectiveSummary(weekKey) {
+    const [missions, checkins] = await Promise.all([
+      this.getMissions({ includeInactive: false }),
+      this.getWeekCheckins(weekKey),
+    ]);
+
+    const activeParticipantIds = new Set(checkins.map((c) => c.participantId));
+
+    const missionStats = missions.map((mission) => {
+      const missionCheckins = checkins.filter((c) => c.missionId === mission.id);
+      const countByParticipant = new Map();
+
+      for (const item of missionCheckins) {
+        countByParticipant.set(
+          item.participantId,
+          (countByParticipant.get(item.participantId) || 0) + 1,
+        );
+      }
+
+      let completedGoalCount = 0;
+      for (const daysCount of countByParticipant.values()) {
+        if (daysCount >= mission.targetDays) {
+          completedGoalCount += 1;
+        }
+      }
+
+      return {
+        id: mission.id,
+        title: mission.title,
+        type: mission.type,
+        targetDays: mission.targetDays,
+        participantsCount: countByParticipant.size,
+        completedGoalCount,
+        totalCheckins: missionCheckins.length,
+      };
+    });
+
+    return {
+      activeParticipants: activeParticipantIds.size,
+      totalCheckins: checkins.length,
+      missions: missionStats,
+    };
+  }
+
+  /**
+   * Lista os tokens de acesso cadastrados (uso do organizador).
+   * @returns {Promise<Array<{id: string, code: string, expiresAt: string, active: boolean}>>}
+   */
+  async getTokens() {
+    if (this.cloudMode) {
+      const { data, error } = await this.supabase
+        .from('access_tokens')
+        .select('id, code, expires_at, active')
+        .order('created_at', { ascending: false });
+
+      if (error) throw new Error('Não foi possível listar os tokens.');
+
+      return (data || []).map((row) => ({
+        id: row.id,
+        code: row.code,
+        expiresAt: row.expires_at,
+        active: row.active,
+      }));
+    }
+
+    return readLocal(KEYS.tokens, []);
+  }
+
+  /**
+   * Cria um novo token de acesso com validade em dias.
+   * @param {{code: string, validDays: number}} params
+   * @returns {Promise<{id: string, code: string, expiresAt: string, active: boolean}>}
+   */
+  async createToken({ code, validDays }) {
+    const cleanCode = String(code || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (cleanCode.length < 3) {
+      throw new Error('O código do token deve ter pelo menos 3 caracteres.');
+    }
+
+    const days = Math.max(1, Math.min(90, Number(validDays) || 7));
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + days);
+
+    if (this.cloudMode) {
+      const { data, error } = await this.supabase
+        .from('access_tokens')
+        .insert({
+          code: cleanCode,
+          expires_at: expiresAt.toISOString(),
+          active: true,
+        })
+        .select('id, code, expires_at, active')
+        .single();
+
+      if (error) throw new Error('Não foi possível criar o token (verifique se o código já existe).');
+      return {
+        id: data.id,
+        code: data.code,
+        expiresAt: data.expires_at,
+        active: data.active,
+      };
+    }
+
+    const tokens = readLocal(KEYS.tokens, []);
+    if (tokens.some((t) => t.code.toUpperCase() === cleanCode)) {
+      throw new Error('Já existe um token com esse código.');
+    }
+
+    const created = {
+      id: generateId('tok'),
+      code: cleanCode,
+      expiresAt: expiresAt.toISOString(),
+      active: true,
+    };
+    tokens.unshift(created);
+    writeLocal(KEYS.tokens, tokens);
+    return created;
+  }
+
+  /**
+   * Desativa um token de acesso.
+   * @param {string} tokenId
+   * @returns {Promise<void>}
+   */
+  async revokeToken(tokenId) {
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('access_tokens')
+        .update({ active: false })
+        .eq('id', tokenId);
+      if (error) throw new Error('Não foi possível desativar o token.');
+      return;
+    }
+
+    const tokens = readLocal(KEYS.tokens, []);
+    const updated = tokens.map((t) => (t.id === tokenId ? { ...t, active: false } : t));
+    writeLocal(KEYS.tokens, updated);
+  }
+
+  /**
+   * Cria uma nova missão semanal ou fixa.
+   * @param {{title: string, description: string, type: 'weekly'|'fixed', targetDays: number}} params
+   * @returns {Promise<void>}
+   */
+  async createMission({ title, description, type, targetDays }) {
+    const cleanTitle = String(title || '').trim();
+    if (cleanTitle.length < 3) {
+      throw new Error('Informe um título com pelo menos 3 caracteres.');
+    }
+
+    const cleanDesc = String(description || '').trim();
+    const safeType = type === 'fixed' ? 'fixed' : 'weekly';
+    const safeTarget = Math.max(1, Math.min(7, Number(targetDays) || 7));
+
+    if (this.cloudMode) {
+      const { error } = await this.supabase.from('missions').insert({
+        title: cleanTitle,
+        description: cleanDesc,
+        type: safeType,
+        target_days: safeTarget,
+        active: true,
+      });
+      if (error) throw new Error('Erro ao cadastrar missão.');
+      return;
+    }
+
+    const missions = readLocal(KEYS.missions, []);
+    missions.push({
+      id: generateId(safeType),
+      title: cleanTitle,
+      description: cleanDesc,
+      type: safeType,
+      targetDays: safeTarget,
+      active: true,
+      encouragements: [],
+    });
+    writeLocal(KEYS.missions, missions);
+  }
+
+  /**
+   * Adiciona uma frase de incentivo com citação a uma missão específica.
+   * @param {{missionId: string, text: string, citation: string}} params
+   * @returns {Promise<void>}
+   */
+  async addMissionEncouragement({ missionId, text, citation }) {
+    const cleanText = String(text || '').trim();
+    const cleanCitation = String(citation || '').trim();
+    if (cleanText.length < 3) {
+      throw new Error('Informe a frase de incentivo (pelo menos 3 caracteres).');
+    }
+
+    if (this.cloudMode) {
+      const { error } = await this.supabase.from('mission_encouragements').insert({
+        mission_id: missionId,
+        text: cleanText,
+        citation: cleanCitation,
+      });
+      if (error) throw new Error('Erro ao adicionar incentivo à missão.');
+      return;
+    }
+
+    const missions = readLocal(KEYS.missions, []);
+    const updated = missions.map((m) => {
+      if (m.id !== missionId) return m;
+      const list = Array.isArray(m.encouragements) ? m.encouragements : [];
+      return {
+        ...m,
+        encouragements: [
+          ...list,
+          { id: generateId('enc'), text: cleanText, citation: cleanCitation },
+        ],
+      };
+    });
+    writeLocal(KEYS.missions, updated);
+  }
+
+  /**
+   * Remove uma frase de incentivo vinculada a uma missão.
+   * @param {{missionId: string, encouragementId: string}} params
+   * @returns {Promise<void>}
+   */
+  async deleteMissionEncouragement({ missionId, encouragementId }) {
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('mission_encouragements')
+        .delete()
+        .eq('id', encouragementId);
+      if (error) throw new Error('Erro ao remover incentivo.');
+      return;
+    }
+
+    const missions = readLocal(KEYS.missions, []);
+    const updated = missions.map((m) => {
+      if (m.id !== missionId) return m;
+      const list = Array.isArray(m.encouragements) ? m.encouragements : [];
+      return {
+        ...m,
+        encouragements: list.filter((enc) => enc.id !== encouragementId),
+      };
+    });
+    writeLocal(KEYS.missions, updated);
+  }
+
+  /**
+   * Busca a leitura cadastrada para uma data específica (YYYY-MM-DD).
+   * @param {string} dateStr
+   * @returns {Promise<{id: string, readingDate: string, title: string, content: string, citation: string} | null>}
+   */
+  async getDailyReading(dateStr) {
+    if (this.cloudMode) {
+      const { data, error } = await this.supabase
+        .from('daily_readings')
+        .select('id, reading_date, title, content, citation')
+        .eq('reading_date', dateStr)
+        .maybeSingle();
+
+      if (error || !data) return null;
+      return {
+        id: data.id,
+        readingDate: data.reading_date,
+        title: data.title || '',
+        content: data.content,
+        citation: data.citation || '',
+      };
+    }
+
+    const readings = readLocal(KEYS.dailyReadings, []);
+    return readings.find((r) => r.readingDate === dateStr) || null;
+  }
+
+  /**
+   * Lista todas as leituras diárias cadastradas ordenadas por data.
+   * @returns {Promise<Array<{id: string, readingDate: string, title: string, content: string, citation: string}>>}
+   */
+  async getAllDailyReadings() {
+    if (this.cloudMode) {
+      const { data, error } = await this.supabase
+        .from('daily_readings')
+        .select('id, reading_date, title, content, citation')
+        .order('reading_date', { ascending: true });
+
+      if (error) throw new Error('Não foi possível listar as leituras diárias.');
+      return (data || []).map((row) => ({
+        id: row.id,
+        readingDate: row.reading_date,
+        title: row.title || '',
+        content: row.content,
+        citation: row.citation || '',
+      }));
+    }
+
+    const readings = readLocal(KEYS.dailyReadings, []);
+    return [...readings].sort((a, b) => a.readingDate.localeCompare(b.readingDate));
+  }
+
+  /**
+   * Cadastra ou atualiza a leitura para uma data específica.
+   * @param {{readingDate: string, title: string, content: string, citation: string}} params
+   * @returns {Promise<void>}
+   */
+  async saveDailyReading({ readingDate, title, content, citation }) {
+    const cleanDate = String(readingDate || '').trim();
+    const cleanContent = String(content || '').trim();
+    const cleanTitle = String(title || '').trim();
+    const cleanCitation = String(citation || '').trim();
+
+    if (!cleanDate) throw new Error('Selecione a data da leitura.');
+    if (cleanContent.length < 5) throw new Error('Informe o texto da leitura do dia.');
+
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('daily_readings')
+        .upsert(
+          {
+            reading_date: cleanDate,
+            title: cleanTitle,
+            content: cleanContent,
+            citation: cleanCitation,
+          },
+          { onConflict: 'reading_date' },
+        );
+      if (error) throw new Error('Erro ao salvar leitura do dia.');
+      return;
+    }
+
+    const readings = readLocal(KEYS.dailyReadings, []);
+    const existingIndex = readings.findIndex((r) => r.readingDate === cleanDate);
+    if (existingIndex >= 0) {
+      readings[existingIndex] = {
+        ...readings[existingIndex],
+        title: cleanTitle,
+        content: cleanContent,
+        citation: cleanCitation,
+      };
+    } else {
+      readings.push({
+        id: generateId('read'),
+        readingDate: cleanDate,
+        title: cleanTitle,
+        content: cleanContent,
+        citation: cleanCitation,
+      });
+    }
+    writeLocal(KEYS.dailyReadings, readings);
+  }
+
+  /**
+   * Remove uma leitura diária cadastrada.
+   * @param {string} readingId
+   * @returns {Promise<void>}
+   */
+  async deleteDailyReading(readingId) {
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('daily_readings')
+        .delete()
+        .eq('id', readingId);
+      if (error) throw new Error('Erro ao remover leitura do dia.');
+      return;
+    }
+
+    const readings = readLocal(KEYS.dailyReadings, []);
+    writeLocal(
+      KEYS.dailyReadings,
+      readings.filter((r) => r.id !== readingId),
+    );
+  }
+
+  /**
+   * Ativa ou pausa uma missão.
+   * @param {string} missionId
+   * @param {boolean} active
+   * @returns {Promise<void>}
+   */
+  async toggleMissionActive(missionId, active) {
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('missions')
+        .update({ active })
+        .eq('id', missionId);
+      if (error) throw new Error('Erro ao atualizar status da missão.');
+      return;
+    }
+
+    const missions = readLocal(KEYS.missions, []);
+    const updated = missions.map((m) => (m.id === missionId ? { ...m, active } : m));
+    writeLocal(KEYS.missions, updated);
+  }
+
+  /**
+   * Remove uma missão cadastrada.
+   * @param {string} missionId
+   * @returns {Promise<void>}
+   */
+  async deleteMission(missionId) {
+    if (this.cloudMode) {
+      const { error } = await this.supabase.from('missions').delete().eq('id', missionId);
+      if (error) throw new Error('Erro ao remover missão.');
+      return;
+    }
+
+    const missions = readLocal(KEYS.missions, []);
+    writeLocal(
+      KEYS.missions,
+      missions.filter((m) => m.id !== missionId),
+    );
+  }
+}

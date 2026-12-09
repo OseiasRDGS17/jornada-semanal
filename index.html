@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Acompanhamento semanal de missões e hábitos diários em grupo, de forma leve e anônima.">
+  <meta name="theme-color" content="#1A56DB">
+  <title>Jornada Semanal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="tricolor-bar" aria-hidden="true">
+    <span class="tricolor-bar__blue"></span>
+    <span class="tricolor-bar__yellow"></span>
+    <span class="tricolor-bar__red"></span>
+  </div>
+
+  <div id="app-shell" class="app-shell layout-locked" inert>
+    <header class="app-header">
+      <div class="app-header__brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <span class="brand-emblem__dot brand-emblem__dot--blue"></span>
+          <span class="brand-emblem__dot brand-emblem__dot--yellow"></span>
+          <span class="brand-emblem__dot brand-emblem__dot--red"></span>
+        </div>
+        <div>
+          <h1 id="app-title" class="app-header__title">Jornada Semanal</h1>
+          <p id="app-subtitle" class="app-header__subtitle">Pequenos passos diários que fortalecem o grupo</p>
+        </div>
+      </div>
+
+      <div id="header-actions" class="app-header__actions">
+        <span id="mode-badge" class="badge badge--neutral" title="Modo de armazenamento atual">Modo local</span>
+        <button id="btn-logout" type="button" class="btn btn--ghost btn--sm is-hidden">Sair</button>
+      </div>
+    </header>
+
+    <nav id="main-nav" class="main-nav is-hidden" aria-label="Navegação principal">
+      <button type="button" class="nav-tab is-active" data-nav="missions" aria-pressed="true">
+        Minhas Missões
+      </button>
+      <button type="button" class="nav-tab" data-nav="dashboard" aria-pressed="false">
+        Painel do Grupo
+      </button>
+      <button type="button" class="nav-tab" data-nav="admin" aria-pressed="false">
+        Organizar
+      </button>
+    </nav>
+
+    <main id="app-main" class="app-main">
+      <!-- Feedback global de carregamento -->
+      <div id="global-loader" class="loader-banner is-hidden" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Carregando informações...</span>
+      </div>
+
+      <!-- VISÃO 1: ACESSO VIA LINK/TOKEN -->
+      <section id="view-auth" class="view-section" aria-labelledby="auth-heading">
+        <article class="card auth-card">
+          <div class="auth-card__intro">
+            <span class="pill pill--blue">Acesso rápido</span>
+            <h2 id="auth-heading" class="card__title">Entrar na Jornada da Semana</h2>
+            <p class="card__text">
+              Use o código compartilhado no WhatsApp e informe seu celular (ou apelido) apenas para salvar seu progresso sem duplicidade.
+              Seus dados <strong>não aparecem</strong> no painel do grupo.
+            </p>
+          </div>
+
+          <form id="auth-form" class="form-stack" novalidate>
+            <div class="form-field">
+              <label for="input-token" class="form-label">Código de acesso (Token)</label>
+              <input
+                id="input-token"
+                name="token"
+                type="text"
+                class="form-input"
+                placeholder="Ex.: SEMANA2026"
+                autocomplete="off"
+                required
+              >
+              <small id="token-hint" class="form-hint">Preenchido automaticamente quando você abre o link do WhatsApp.</small>
+            </div>
+
+            <div class="form-field">
+              <label for="input-phone" class="form-label">Seu número de celular (com DDD)</label>
+              <input
+                id="input-phone"
+                name="phone"
+                type="tel"
+                inputmode="numeric"
+                class="form-input"
+                placeholder="Ex.: (11) 99999-9999"
+                autocomplete="tel"
+                required
+              >
+              <small class="form-hint">Usado apenas para recuperar suas marcações caso troque de aparelho.</small>
+            </div>
+
+            <div class="form-field">
+              <label for="input-nickname" class="form-label">Como prefere ser chamado(a)? <span class="optional-tag">(opcional)</span></label>
+              <input
+                id="input-nickname"
+                name="nickname"
+                type="text"
+                class="form-input"
+                placeholder="Ex.: Ana, Carlos..."
+                maxlength="40"
+                autocomplete="given-name"
+              >
+            </div>
+
+            <p id="auth-error" class="form-error is-hidden" role="alert"></p>
+
+            <button id="btn-auth-submit" type="submit" class="btn btn--primary btn--full">
+              Acessar minhas missões
+            </button>
+          </form>
+
+          <div class="auth-card__footer">
+            <button id="btn-open-admin-from-auth" type="button" class="link-btn">
+              Sou organizador e quero gerenciar missões
+            </button>
+          </div>
+        </article>
+      </section>
+
+      <!-- VISÃO 2: MINHAS MISSÕES -->
+      <section id="view-missions" class="view-section is-hidden" aria-labelledby="missions-heading">
+        <article class="card welcome-banner">
+          <div class="welcome-banner__content">
+            <p id="participant-greeting" class="welcome-banner__greeting">Olá!</p>
+            <h2 id="missions-heading" class="welcome-banner__week">Semana atual</h2>
+            <p id="week-range-label" class="welcome-banner__dates"></p>
+          </div>
+          <div class="welcome-banner__summary">
+            <span id="personal-progress-count" class="summary-number">0</span>
+            <span class="summary-label">registros na semana</span>
+          </div>
+        </article>
+
+        <!-- Botão expansível opcional: Leitura do Dia de Hoje -->
+        <section id="daily-reading-container" class="daily-reading-container is-hidden" aria-label="Leitura do dia"></section>
+
+        <section class="mission-group" aria-labelledby="weekly-missions-title">
+          <header class="section-header">
+            <div>
+              <h3 id="weekly-missions-title" class="section-title">Missões da Semana</h3>
+              <p class="section-caption">Marque cada dia realizado até completar 7/7</p>
+            </div>
+            <span class="pill pill--yellow">Semanal</span>
+          </header>
+          <div id="weekly-missions-list" class="missions-grid"></div>
+        </section>
+
+        <section class="mission-group" aria-labelledby="fixed-missions-title">
+          <header class="section-header">
+            <div>
+              <h3 id="fixed-missions-title" class="section-title">Missões Fixas Diárias</h3>
+              <p class="section-caption">Hábitos de cuidado e prática para marcar todos os dias</p>
+            </div>
+            <span class="pill pill--blue">Fixas</span>
+          </header>
+          <div id="fixed-missions-list" class="missions-grid"></div>
+        </section>
+      </section>
+
+      <!-- VISÃO 3: PAINEL COLETIVO ANÔNIMO -->
+      <section id="view-dashboard" class="view-section is-hidden" aria-labelledby="dashboard-heading">
+        <article class="card dashboard-hero">
+          <span class="pill pill--red">Movimento coletivo</span>
+          <h2 id="dashboard-heading" class="card__title">Energia do Grupo esta Semana</h2>
+          <p class="card__text">
+            Acompanhe quantas pessoas estão realizando as missões juntas. Nenhum nome ou ranking é exibido — cada passo conta!
+          </p>
+
+          <div class="stats-row">
+            <div class="stat-box">
+              <span id="stat-active-participants" class="stat-box__value">0</span>
+              <span id="stat-active-participants-label" class="stat-box__label">pessoas participando</span>
+            </div>
+            <div class="stat-box">
+              <span id="stat-total-checkins" class="stat-box__value">0</span>
+              <span id="stat-total-checkins-label" class="stat-box__label">registros na semana</span>
+            </div>
+          </div>
+        </article>
+
+        <section class="mission-group" aria-labelledby="collective-list-title">
+          <header class="section-header">
+            <div>
+              <h3 id="collective-list-title" class="section-title">Progresso por Missão</h3>
+              <p class="section-caption">Quantidade anônima de participantes e dias registrados</p>
+            </div>
+          </header>
+          <div id="dashboard-missions-list" class="dashboard-list"></div>
+        </section>
+      </section>
+
+      <!-- VISÃO 4: ÁREA DO ORGANIZADOR (ADMIN) -->
+      <section id="view-admin" class="view-section is-hidden" aria-labelledby="admin-heading">
+        <article id="admin-gate-card" class="card">
+          <span class="pill pill--neutral">Área restrita</span>
+          <h2 id="admin-heading" class="card__title">Painel do Organizador</h2>
+          <p class="card__text">Digite a senha de organização para criar missões semanais, ajustar missões fixas e gerar links de convite para o WhatsApp.</p>
+
+          <form id="admin-login-form" class="form-inline" novalidate>
+            <label for="input-admin-passcode" class="sr-only">Senha do organizador</label>
+            <input
+              id="input-admin-passcode"
+              type="password"
+              class="form-input"
+              placeholder="Senha (padrão local: 2026)"
+              required
+            >
+            <button type="submit" class="btn btn--primary">Desbloquear</button>
+          </form>
+          <p id="admin-login-error" class="form-error is-hidden" role="alert"></p>
+        </article>
+
+        <div id="admin-panel" class="admin-stack is-hidden">
+          <!-- Gerar / Compartilhar Token -->
+          <article class="card">
+            <header class="card__header">
+              <div>
+                <h3 class="card__title">Link e Token para WhatsApp</h3>
+                <p class="card__text">Crie um token com validade e copie o link pronto para enviar ao grupo.</p>
+              </div>
+            </header>
+
+            <form id="token-form" class="form-grid" novalidate>
+              <div class="form-field">
+                <label for="input-new-token" class="form-label">Código do token</label>
+                <input id="input-new-token" type="text" class="form-input" placeholder="Ex.: SEMANA12" maxlength="24" required>
+              </div>
+              <div class="form-field">
+                <label for="input-token-days" class="form-label">Validade (dias)</label>
+                <input id="input-token-days" type="number" class="form-input" min="1" max="90" value="7" required>
+              </div>
+              <div class="form-field form-field--action">
+                <button type="submit" class="btn btn--primary btn--full">Criar token</button>
+              </div>
+            </form>
+
+            <div id="admin-tokens-list" class="token-list"></div>
+          </article>
+
+          <!-- Criar Missão -->
+          <article class="card">
+            <header class="card__header">
+              <div>
+                <h3 class="card__title">Nova Missão</h3>
+                <p class="card__text">Adicione uma missão semanal (meta 7/7) ou uma missão fixa diária.</p>
+              </div>
+            </header>
+
+            <form id="mission-form" class="form-stack" novalidate>
+              <div class="form-field">
+                <label for="input-mission-title" class="form-label">Título da missão</label>
+                <input id="input-mission-title" type="text" class="form-input" placeholder="Ex.: Realizar 10 minutos de Daimoku" maxlength="90" required>
+              </div>
+
+              <div class="form-field">
+                <label for="input-mission-desc" class="form-label">Descrição breve <span class="optional-tag">(opcional)</span></label>
+                <textarea id="input-mission-desc" class="form-input form-textarea" rows="2" placeholder="Uma frase curta de incentivo..." maxlength="200"></textarea>
+              </div>
+
+              <div class="form-grid form-grid--two">
+                <div class="form-field">
+                  <label for="input-mission-type" class="form-label">Tipo</label>
+                  <select id="input-mission-type" class="form-input">
+                    <option value="weekly">Missão da Semana</option>
+                    <option value="fixed">Missão Fixa Diária</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="input-mission-target" class="form-label">Meta de dias na semana</label>
+                  <input id="input-mission-target" type="number" class="form-input" min="1" max="7" value="7" required>
+                </div>
+              </div>
+
+              <button type="submit" class="btn btn--primary">Adicionar missão</button>
+            </form>
+          </article>
+
+          <!-- Lista de Missões Ativas e Incentivos -->
+          <article class="card">
+            <header class="card__header">
+              <div>
+                <h3 class="card__title">Missões Cadastradas e Incentivos</h3>
+                <p class="card__text">Ative, pause, remova missões ou adicione frases de incentivo com citação em cada uma.</p>
+              </div>
+            </header>
+            <div id="admin-missions-list" class="admin-mission-list"></div>
+          </article>
+
+          <!-- Leituras Diárias (Diário da Juventude / Frase do Dia) -->
+          <article class="card">
+            <header class="card__header">
+              <div>
+                <h3 class="card__title">Leitura do Dia ("Dia de hoje")</h3>
+                <p class="card__text">Cadastre trechos por data (ex.: páginas do Diário da Juventude até o encontro). Aparecerá recolhido no botão "Dia de hoje" na data correspondente.</p>
+              </div>
+            </header>
+
+            <form id="daily-reading-form" class="form-stack" novalidate>
+              <div class="form-grid form-grid--two">
+                <div class="form-field">
+                  <label for="input-reading-date" class="form-label">Data</label>
+                  <input id="input-reading-date" type="date" class="form-input" required>
+                </div>
+                <div class="form-field">
+                  <label for="input-reading-citation" class="form-label">Citação / Fonte <span class="optional-tag">(opcional)</span></label>
+                  <input id="input-reading-citation" type="text" class="form-input" placeholder="Ex.: Diário da Juventude, p. 55" maxlength="120">
+                </div>
+              </div>
+
+              <div class="form-field">
+                <label for="input-reading-title" class="form-label">Título do trecho <span class="optional-tag">(opcional)</span></label>
+                <input id="input-reading-title" type="text" class="form-input" placeholder="Ex.: 08 de dezembro — Coragem no dia a dia" maxlength="120">
+              </div>
+
+              <div class="form-field">
+                <label for="input-reading-content" class="form-label">Texto completo do dia</label>
+                <textarea id="input-reading-content" class="form-input form-textarea form-textarea--tall" rows="4" placeholder="Cole aqui a página ou frase do dia..." required></textarea>
+              </div>
+
+              <button type="submit" class="btn btn--primary">Salvar leitura do dia</button>
+            </form>
+
+            <div id="admin-readings-list" class="admin-mission-list"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p id="footer-note" class="app-footer__text">Espaço coletivo e anônimo — sem rankings, apenas incentivo mútuo.</p>
+    </footer>
+  </div>
+
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
