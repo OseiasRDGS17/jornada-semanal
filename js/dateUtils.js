@@ -80,12 +80,32 @@ export function formatWeekRange(referenceDate = new Date()) {
 }
 
 /**
- * Normaliza um número de telefone deixando apenas dígitos.
+ * Normaliza um número de telefone deixando apenas dígitos e removendo DDI +55 se presente.
  * @param {string} rawPhone
  * @returns {string}
  */
 export function normalizePhone(rawPhone) {
-  return String(rawPhone || '').replace(/\D/g, '');
+  let digits = String(rawPhone || '').replace(/\D/g, '');
+  if (digits.length >= 12 && digits.length <= 13 && digits.startsWith('55')) {
+    digits = digits.slice(2);
+  }
+  return digits;
+}
+
+/**
+ * Formata um número de celular brasileiro progressivamente como (XX) XXXXX-XXXX ou (XX) XXXX-XXXX.
+ * @param {string} rawPhone
+ * @returns {string}
+ */
+export function formatPhoneBr(rawPhone) {
+  const digits = normalizePhone(rawPhone).slice(0, 11);
+  if (!digits) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  }
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
 }
 
 /**

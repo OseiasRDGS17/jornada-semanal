@@ -1,6 +1,6 @@
 import { AppConfig } from './config.js';
 import { DataService } from './dataService.js';
-import { getCurrentWeekDays, getWeekKey, toIsoDate } from './dateUtils.js';
+import { formatPhoneBr, getCurrentWeekDays, getWeekKey, toIsoDate } from './dateUtils.js';
 import { UIController } from './uiController.js';
 
 const dataService = new DataService();
@@ -122,6 +122,11 @@ function bindEvents() {
   // Atalho para Admin na tela de acesso
   document.getElementById('btn-open-admin-from-auth').addEventListener('click', () => {
     navigateTo('admin');
+  });
+
+  // Máscara automática para o campo de celular
+  document.getElementById('input-phone').addEventListener('input', (event) => {
+    event.currentTarget.value = formatPhoneBr(event.currentTarget.value);
   });
 
   // Formulário de acesso (Token + Celular)

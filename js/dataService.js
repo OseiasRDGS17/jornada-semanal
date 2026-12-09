@@ -191,8 +191,8 @@ export class DataService {
     }
 
     const normalized = normalizePhone(phone);
-    if (normalized.length < 10 || normalized.length > 13) {
-      throw new Error('Informe um número de celular válido com DDD (ex.: 11 99999-9999).');
+    if (normalized.length < 10 || normalized.length > 11) {
+      throw new Error('Informe um celular válido com DDD (10 ou 11 dígitos, ex.: (51) 99999-9999).');
     }
 
     const cleanNickname = String(nickname || '').trim();
