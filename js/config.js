@@ -17,8 +17,8 @@ export const AppConfig = {
   /**
    * Credenciais do Supabase (deixe vazio para usar o modo demonstração local).
    */
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://fuvnzxdjoheoapaftfoq.supabase.co',
+  supabaseAnonKey: 'sb_publishable_LUW0hON-cSPiYuroeFE9-w_0QsE2gTv',
 
   /**
    * Prefixo usado nas chaves do localStorage.
