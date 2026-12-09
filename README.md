@@ -1,2 +1,0 @@
-# jornada-semanal
-Atividade JS
