@@ -12,6 +12,13 @@ const appState = {
   adminUnlocked: false,
   weekKey: getWeekKey(),
   weekDays: getCurrentWeekDays(),
+  editingMissionId: null,
+  editingReadingId: null,
+  adminCache: {
+    tokens: [],
+    missions: [],
+    readings: [],
+  },
 };
 
 /**
@@ -61,6 +68,7 @@ async function loadViewData(viewName) {
         dataService.getMissions({ includeInactive: true }),
         dataService.getAllDailyReadings(),
       ]);
+      appState.adminCache = { tokens, missions, readings };
       ui.renderAdminView({ tokens, missions, readings });
     }
   } catch (err) {
@@ -198,7 +206,7 @@ function bindEvents() {
     }
   });
 
-  // Criar missão
+  // Criar ou atualizar missão
   document.getElementById('mission-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const titleInput = document.getElementById('input-mission-title');
@@ -207,22 +215,39 @@ function bindEvents() {
     const targetInput = document.getElementById('input-mission-target');
 
     try {
-      await dataService.createMission({
-        title: titleInput.value,
-        description: descInput.value,
-        type: typeSelect.value,
-        targetDays: Number(targetInput.value),
-      });
-      titleInput.value = '';
-      descInput.value = '';
-      ui.showToast('Missão adicionada!', 'success');
+      if (appState.editingMissionId) {
+        await dataService.updateMission({
+          missionId: appState.editingMissionId,
+          title: titleInput.value,
+          description: descInput.value,
+          type: typeSelect.value,
+          targetDays: Number(targetInput.value),
+        });
+        appState.editingMissionId = null;
+        ui.setMissionEditMode(null);
+        ui.showToast('Missão atualizada!', 'success');
+      } else {
+        await dataService.createMission({
+          title: titleInput.value,
+          description: descInput.value,
+          type: typeSelect.value,
+          targetDays: Number(targetInput.value),
+        });
+        ui.setMissionEditMode(null);
+        ui.showToast('Missão adicionada!', 'success');
+      }
       await loadViewData('admin');
     } catch (err) {
-      ui.showToast(err.message || 'Erro ao adicionar missão.', 'error');
+      ui.showToast(err.message || 'Erro ao salvar missão.', 'error');
     }
   });
 
-  // Salvar leitura do dia
+  document.getElementById('btn-mission-cancel').addEventListener('click', () => {
+    appState.editingMissionId = null;
+    ui.setMissionEditMode(null);
+  });
+
+  // Salvar ou atualizar leitura do dia
   document.getElementById('daily-reading-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const dateInput = document.getElementById('input-reading-date');
@@ -231,23 +256,39 @@ function bindEvents() {
     const citationInput = document.getElementById('input-reading-citation');
 
     try {
-      await dataService.saveDailyReading({
-        readingDate: dateInput.value,
-        title: titleInput.value,
-        content: contentInput.value,
-        citation: citationInput.value,
-      });
-      titleInput.value = '';
-      contentInput.value = '';
-      citationInput.value = '';
-      ui.showToast('Leitura do dia salva!', 'success');
+      if (appState.editingReadingId) {
+        await dataService.updateDailyReading({
+          readingId: appState.editingReadingId,
+          readingDate: dateInput.value,
+          title: titleInput.value,
+          content: contentInput.value,
+          citation: citationInput.value,
+        });
+        appState.editingReadingId = null;
+        ui.setReadingEditMode(null, toIsoDate(new Date()));
+        ui.showToast('Leitura atualizada!', 'success');
+      } else {
+        await dataService.saveDailyReading({
+          readingDate: dateInput.value,
+          title: titleInput.value,
+          content: contentInput.value,
+          citation: citationInput.value,
+        });
+        ui.setReadingEditMode(null, toIsoDate(new Date()));
+        ui.showToast('Leitura do dia salva!', 'success');
+      }
       await loadViewData('admin');
     } catch (err) {
       ui.showToast(err.message || 'Erro ao salvar leitura do dia.', 'error');
     }
   });
 
-  // Adicionar incentivo a uma missão (delegação de submit)
+  document.getElementById('btn-reading-cancel').addEventListener('click', () => {
+    appState.editingReadingId = null;
+    ui.setReadingEditMode(null, toIsoDate(new Date()));
+  });
+
+  // Adicionar ou editar incentivo de uma missão (delegação de submit)
   document.getElementById('admin-panel').addEventListener('submit', async (event) => {
     const form = event.target.closest('[data-action="add-encouragement-form"]');
     if (!form) return;
@@ -255,16 +296,28 @@ function bindEvents() {
 
     const missionId = form.dataset.missionId;
     const formData = new FormData(form);
+    const encouragementId = String(formData.get('encouragementId') || '').trim();
+
     try {
-      await dataService.addMissionEncouragement({
-        missionId,
-        text: String(formData.get('text') || ''),
-        citation: String(formData.get('citation') || ''),
-      });
-      ui.showToast('Incentivo adicionado à missão!', 'success');
+      if (encouragementId) {
+        await dataService.updateMissionEncouragement({
+          missionId,
+          encouragementId,
+          text: String(formData.get('text') || ''),
+          citation: String(formData.get('citation') || ''),
+        });
+        ui.showToast('Incentivo atualizado!', 'success');
+      } else {
+        await dataService.addMissionEncouragement({
+          missionId,
+          text: String(formData.get('text') || ''),
+          citation: String(formData.get('citation') || ''),
+        });
+        ui.showToast('Incentivo adicionado à missão!', 'success');
+      }
       await loadViewData('admin');
     } catch (err) {
-      ui.showToast(err.message || 'Erro ao adicionar incentivo.', 'error');
+      ui.showToast(err.message || 'Erro ao salvar incentivo.', 'error');
     }
   });
 
@@ -284,19 +337,64 @@ function bindEvents() {
         const link = buildShareLink(button.dataset.code);
         const text = `Olá! Segue o link das nossas missões da semana (${AppConfig.appName}): ${link}`;
         window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-      } else if (action === 'revoke-token') {
-        await dataService.revokeToken(button.dataset.tokenId);
-        ui.showToast('Token desativado.');
+      } else if (action === 'extend-token') {
+        await dataService.updateToken({ tokenId: button.dataset.tokenId, extendDays: 7 });
+        ui.showToast('Validade prorrogada em +7 dias!', 'success');
         await loadViewData('admin');
+      } else if (action === 'toggle-token-active') {
+        const nextActive = button.dataset.nextActive === 'true';
+        await dataService.updateToken({ tokenId: button.dataset.tokenId, active: nextActive });
+        ui.showToast(nextActive ? 'Token ativado!' : 'Token desativado.');
+        await loadViewData('admin');
+      } else if (action === 'edit-mission') {
+        const mission = appState.adminCache.missions.find(
+          (m) => m.id === button.dataset.missionId,
+        );
+        if (mission) {
+          appState.editingMissionId = mission.id;
+          ui.setMissionEditMode(mission);
+        }
       } else if (action === 'toggle-mission-active') {
         const nextActive = button.dataset.nextActive === 'true';
         await dataService.toggleMissionActive(button.dataset.missionId, nextActive);
         ui.showToast(nextActive ? 'Missão ativada!' : 'Missão pausada.');
         await loadViewData('admin');
       } else if (action === 'delete-mission') {
+        if (appState.editingMissionId === button.dataset.missionId) {
+          appState.editingMissionId = null;
+          ui.setMissionEditMode(null);
+        }
         await dataService.deleteMission(button.dataset.missionId);
         ui.showToast('Missão removida.');
         await loadViewData('admin');
+      } else if (action === 'edit-encouragement') {
+        const mission = appState.adminCache.missions.find(
+          (m) => m.id === button.dataset.missionId,
+        );
+        const encouragement = mission?.encouragements?.find(
+          (e) => e.id === button.dataset.encouragementId,
+        );
+        const form = button
+          .closest('.admin-mission-item')
+          ?.querySelector('.admin-inline-enc-form');
+        if (encouragement && form) {
+          form.querySelector('input[name="encouragementId"]').value = encouragement.id;
+          form.querySelector('input[name="text"]').value = encouragement.text || '';
+          form.querySelector('input[name="citation"]').value = encouragement.citation || '';
+          form.querySelector('[data-role="enc-submit"]').textContent = 'Salvar incentivo';
+          form
+            .querySelector('[data-action="cancel-encouragement-edit"]')
+            .classList.remove('is-hidden');
+          form.querySelector('input[name="text"]').focus();
+        }
+      } else if (action === 'cancel-encouragement-edit') {
+        const form = button.closest('.admin-inline-enc-form');
+        if (form) {
+          form.reset();
+          form.querySelector('input[name="encouragementId"]').value = '';
+          form.querySelector('[data-role="enc-submit"]').textContent = 'Adicionar incentivo';
+          button.classList.add('is-hidden');
+        }
       } else if (action === 'delete-encouragement') {
         await dataService.deleteMissionEncouragement({
           missionId: button.dataset.missionId,
@@ -304,7 +402,19 @@ function bindEvents() {
         });
         ui.showToast('Incentivo removido.');
         await loadViewData('admin');
+      } else if (action === 'edit-reading') {
+        const reading = appState.adminCache.readings.find(
+          (r) => r.id === button.dataset.readingId,
+        );
+        if (reading) {
+          appState.editingReadingId = reading.id;
+          ui.setReadingEditMode(reading, toIsoDate(new Date()));
+        }
       } else if (action === 'delete-reading') {
+        if (appState.editingReadingId === button.dataset.readingId) {
+          appState.editingReadingId = null;
+          ui.setReadingEditMode(null, toIsoDate(new Date()));
+        }
         await dataService.deleteDailyReading(button.dataset.readingId);
         ui.showToast('Leitura removida.');
         await loadViewData('admin');

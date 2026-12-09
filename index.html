@@ -248,11 +248,11 @@
             <div id="admin-tokens-list" class="token-list"></div>
           </article>
 
-          <!-- Criar Missão -->
+          <!-- Criar / Editar Missão -->
           <article class="card">
             <header class="card__header">
               <div>
-                <h3 class="card__title">Nova Missão</h3>
+                <h3 id="mission-form-title" class="card__title">Nova Missão</h3>
                 <p class="card__text">Adicione uma missão semanal (meta 7/7) ou uma missão fixa diária.</p>
               </div>
             </header>
@@ -282,7 +282,10 @@
                 </div>
               </div>
 
-              <button type="submit" class="btn btn--primary">Adicionar missão</button>
+              <div class="item-actions">
+                <button id="btn-mission-submit" type="submit" class="btn btn--primary">Adicionar missão</button>
+                <button id="btn-mission-cancel" type="button" class="btn btn--ghost is-hidden">Cancelar edição</button>
+              </div>
             </form>
           </article>
 
@@ -301,7 +304,7 @@
           <article class="card">
             <header class="card__header">
               <div>
-                <h3 class="card__title">Leitura do Dia ("Dia de hoje")</h3>
+                <h3 id="reading-form-title" class="card__title">Leitura do Dia ("Dia de hoje")</h3>
                 <p class="card__text">Cadastre trechos por data (ex.: páginas do Diário da Juventude até o encontro). Aparecerá recolhido no botão "Dia de hoje" na data correspondente.</p>
               </div>
             </header>
@@ -328,7 +331,10 @@
                 <textarea id="input-reading-content" class="form-input form-textarea form-textarea--tall" rows="4" placeholder="Cole aqui a página ou frase do dia..." required></textarea>
               </div>
 
-              <button type="submit" class="btn btn--primary">Salvar leitura do dia</button>
+              <div class="item-actions">
+                <button id="btn-reading-submit" type="submit" class="btn btn--primary">Salvar leitura do dia</button>
+                <button id="btn-reading-cancel" type="button" class="btn btn--ghost is-hidden">Cancelar edição</button>
+              </div>
             </form>
 
             <div id="admin-readings-list" class="admin-mission-list"></div>

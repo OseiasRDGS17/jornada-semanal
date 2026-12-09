@@ -496,23 +496,72 @@ export class DataService {
   }
 
   /**
+   * Atualiza um token (prorroga validade em dias e/ou ativa/desativa).
+   * @param {{tokenId: string, active?: boolean, extendDays?: number}} params
+   * @returns {Promise<void>}
+   */
+  async updateToken({ tokenId, active, extendDays }) {
+    const daysToAdd = Number(extendDays);
+
+    if (this.cloudMode) {
+      if (daysToAdd > 0) {
+        const { data: current, error: fetchErr } = await this.supabase
+          .from('access_tokens')
+          .select('expires_at')
+          .eq('id', tokenId)
+          .single();
+        if (fetchErr) throw new Error('Não foi possível localizar o token.');
+
+        const baseDate =
+          current?.expires_at && new Date(current.expires_at) > new Date()
+            ? new Date(current.expires_at)
+            : new Date();
+        baseDate.setDate(baseDate.getDate() + daysToAdd);
+
+        const { error: updErr } = await this.supabase
+          .from('access_tokens')
+          .update({ expires_at: baseDate.toISOString(), active: true })
+          .eq('id', tokenId);
+        if (updErr) throw new Error('Não foi possível prorrogar o token.');
+        return;
+      }
+
+      if (typeof active === 'boolean') {
+        const { error } = await this.supabase
+          .from('access_tokens')
+          .update({ active })
+          .eq('id', tokenId);
+        if (error) throw new Error('Não foi possível atualizar o status do token.');
+      }
+      return;
+    }
+
+    const tokens = readLocal(KEYS.tokens, []);
+    const updated = tokens.map((t) => {
+      if (t.id !== tokenId) return t;
+      if (daysToAdd > 0) {
+        const baseDate =
+          t.expiresAt && new Date(t.expiresAt) > new Date()
+            ? new Date(t.expiresAt)
+            : new Date();
+        baseDate.setDate(baseDate.getDate() + daysToAdd);
+        return { ...t, expiresAt: baseDate.toISOString(), active: true };
+      }
+      if (typeof active === 'boolean') {
+        return { ...t, active };
+      }
+      return t;
+    });
+    writeLocal(KEYS.tokens, updated);
+  }
+
+  /**
    * Desativa um token de acesso.
    * @param {string} tokenId
    * @returns {Promise<void>}
    */
   async revokeToken(tokenId) {
-    if (this.cloudMode) {
-      const { error } = await this.supabase
-        .from('access_tokens')
-        .update({ active: false })
-        .eq('id', tokenId);
-      if (error) throw new Error('Não foi possível desativar o token.');
-      return;
-    }
-
-    const tokens = readLocal(KEYS.tokens, []);
-    const updated = tokens.map((t) => (t.id === tokenId ? { ...t, active: false } : t));
-    writeLocal(KEYS.tokens, updated);
+    return this.updateToken({ tokenId, active: false });
   }
 
   /**
@@ -556,6 +605,50 @@ export class DataService {
   }
 
   /**
+   * Atualiza os dados de uma missão existente preservando marcações e incentivos.
+   * @param {{missionId: string, title: string, description: string, type: 'weekly'|'fixed', targetDays: number}} params
+   * @returns {Promise<void>}
+   */
+  async updateMission({ missionId, title, description, type, targetDays }) {
+    const cleanTitle = String(title || '').trim();
+    if (cleanTitle.length < 3) {
+      throw new Error('Informe um título com pelo menos 3 caracteres.');
+    }
+
+    const cleanDesc = String(description || '').trim();
+    const safeType = type === 'fixed' ? 'fixed' : 'weekly';
+    const safeTarget = Math.max(1, Math.min(7, Number(targetDays) || 7));
+
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('missions')
+        .update({
+          title: cleanTitle,
+          description: cleanDesc,
+          type: safeType,
+          target_days: safeTarget,
+        })
+        .eq('id', missionId);
+      if (error) throw new Error('Erro ao atualizar missão.');
+      return;
+    }
+
+    const missions = readLocal(KEYS.missions, []);
+    const updated = missions.map((m) =>
+      m.id === missionId
+        ? {
+            ...m,
+            title: cleanTitle,
+            description: cleanDesc,
+            type: safeType,
+            targetDays: safeTarget,
+          }
+        : m,
+    );
+    writeLocal(KEYS.missions, updated);
+  }
+
+  /**
    * Adiciona uma frase de incentivo com citação a uma missão específica.
    * @param {{missionId: string, text: string, citation: string}} params
    * @returns {Promise<void>}
@@ -587,6 +680,46 @@ export class DataService {
           ...list,
           { id: generateId('enc'), text: cleanText, citation: cleanCitation },
         ],
+      };
+    });
+    writeLocal(KEYS.missions, updated);
+  }
+
+  /**
+   * Atualiza uma frase de incentivo vinculada a uma missão.
+   * @param {{missionId: string, encouragementId: string, text: string, citation: string}} params
+   * @returns {Promise<void>}
+   */
+  async updateMissionEncouragement({ missionId, encouragementId, text, citation }) {
+    const cleanText = String(text || '').trim();
+    const cleanCitation = String(citation || '').trim();
+    if (cleanText.length < 3) {
+      throw new Error('Informe a frase de incentivo (pelo menos 3 caracteres).');
+    }
+
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('mission_encouragements')
+        .update({
+          text: cleanText,
+          citation: cleanCitation,
+        })
+        .eq('id', encouragementId);
+      if (error) throw new Error('Erro ao atualizar incentivo.');
+      return;
+    }
+
+    const missions = readLocal(KEYS.missions, []);
+    const updated = missions.map((m) => {
+      if (m.id !== missionId) return m;
+      const list = Array.isArray(m.encouragements) ? m.encouragements : [];
+      return {
+        ...m,
+        encouragements: list.map((enc) =>
+          enc.id === encouragementId
+            ? { ...enc, text: cleanText, citation: cleanCitation }
+            : enc,
+        ),
       };
     });
     writeLocal(KEYS.missions, updated);
@@ -720,6 +853,49 @@ export class DataService {
       });
     }
     writeLocal(KEYS.dailyReadings, readings);
+  }
+
+  /**
+   * Atualiza uma leitura diária existente pelo ID (permitindo alterar inclusive a data).
+   * @param {{readingId: string, readingDate: string, title: string, content: string, citation: string}} params
+   * @returns {Promise<void>}
+   */
+  async updateDailyReading({ readingId, readingDate, title, content, citation }) {
+    const cleanDate = String(readingDate || '').trim();
+    const cleanContent = String(content || '').trim();
+    const cleanTitle = String(title || '').trim();
+    const cleanCitation = String(citation || '').trim();
+
+    if (!cleanDate) throw new Error('Selecione a data da leitura.');
+    if (cleanContent.length < 5) throw new Error('Informe o texto da leitura do dia.');
+
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('daily_readings')
+        .update({
+          reading_date: cleanDate,
+          title: cleanTitle,
+          content: cleanContent,
+          citation: cleanCitation,
+        })
+        .eq('id', readingId);
+      if (error) throw new Error('Erro ao atualizar leitura do dia (verifique se já existe outro registro nesta data).');
+      return;
+    }
+
+    const readings = readLocal(KEYS.dailyReadings, []);
+    const updated = readings.map((r) =>
+      r.id === readingId
+        ? {
+            ...r,
+            readingDate: cleanDate,
+            title: cleanTitle,
+            content: cleanContent,
+            citation: cleanCitation,
+          }
+        : r,
+    );
+    writeLocal(KEYS.dailyReadings, updated);
   }
 
   /**

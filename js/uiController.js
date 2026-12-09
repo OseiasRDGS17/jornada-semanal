@@ -68,6 +68,23 @@ export class UIController {
       adminTokensList: document.getElementById('admin-tokens-list'),
       adminMissionsList: document.getElementById('admin-missions-list'),
       adminReadingsList: document.getElementById('admin-readings-list'),
+
+      // Admin Forms (Create / Edit)
+      missionFormTitle: document.getElementById('mission-form-title'),
+      btnMissionSubmit: document.getElementById('btn-mission-submit'),
+      btnMissionCancel: document.getElementById('btn-mission-cancel'),
+      inputMissionTitle: document.getElementById('input-mission-title'),
+      inputMissionDesc: document.getElementById('input-mission-desc'),
+      inputMissionType: document.getElementById('input-mission-type'),
+      inputMissionTarget: document.getElementById('input-mission-target'),
+
+      readingFormTitle: document.getElementById('reading-form-title'),
+      btnReadingSubmit: document.getElementById('btn-reading-submit'),
+      btnReadingCancel: document.getElementById('btn-reading-cancel'),
+      inputReadingDate: document.getElementById('input-reading-date'),
+      inputReadingTitle: document.getElementById('input-reading-title'),
+      inputReadingContent: document.getElementById('input-reading-content'),
+      inputReadingCitation: document.getElementById('input-reading-citation'),
     };
   }
 
@@ -174,6 +191,63 @@ export class UIController {
   setAdminUnlocked(unlocked) {
     this.el.adminGateCard.classList.toggle('is-hidden', unlocked);
     this.el.adminPanel.classList.toggle('is-hidden', !unlocked);
+  }
+
+  /**
+   * Preenche o formulário de missão para edição ou restaura para criação quando null.
+   * @param {{id: string, title: string, description: string, type: string, targetDays: number} | null} mission
+   * @returns {void}
+   */
+  setMissionEditMode(mission) {
+    if (mission) {
+      this.el.missionFormTitle.textContent = 'Editando Missão';
+      this.el.btnMissionSubmit.textContent = 'Salvar alterações';
+      this.el.btnMissionCancel.classList.remove('is-hidden');
+      this.el.inputMissionTitle.value = mission.title || '';
+      this.el.inputMissionDesc.value = mission.description || '';
+      this.el.inputMissionType.value = mission.type === 'fixed' ? 'fixed' : 'weekly';
+      this.el.inputMissionTarget.value = String(mission.targetDays || 7);
+      this.el.missionFormTitle.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      this.el.inputMissionTitle.focus();
+      return;
+    }
+
+    this.el.missionFormTitle.textContent = 'Nova Missão';
+    this.el.btnMissionSubmit.textContent = 'Adicionar missão';
+    this.el.btnMissionCancel.classList.add('is-hidden');
+    this.el.inputMissionTitle.value = '';
+    this.el.inputMissionDesc.value = '';
+    this.el.inputMissionType.value = 'weekly';
+    this.el.inputMissionTarget.value = '7';
+  }
+
+  /**
+   * Preenche o formulário de leitura do dia para edição ou restaura para criação quando null.
+   * @param {{id: string, readingDate: string, title: string, content: string, citation: string} | null} reading
+   * @param {string} defaultDateIso
+   * @returns {void}
+   */
+  setReadingEditMode(reading, defaultDateIso) {
+    if (reading) {
+      this.el.readingFormTitle.textContent = 'Editando Leitura do Dia';
+      this.el.btnReadingSubmit.textContent = 'Salvar alterações';
+      this.el.btnReadingCancel.classList.remove('is-hidden');
+      this.el.inputReadingDate.value = reading.readingDate || defaultDateIso;
+      this.el.inputReadingTitle.value = reading.title || '';
+      this.el.inputReadingContent.value = reading.content || '';
+      this.el.inputReadingCitation.value = reading.citation || '';
+      this.el.readingFormTitle.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      this.el.inputReadingTitle.focus();
+      return;
+    }
+
+    this.el.readingFormTitle.textContent = 'Leitura do Dia ("Dia de hoje")';
+    this.el.btnReadingSubmit.textContent = 'Salvar leitura do dia';
+    this.el.btnReadingCancel.classList.add('is-hidden');
+    this.el.inputReadingDate.value = defaultDateIso;
+    this.el.inputReadingTitle.value = '';
+    this.el.inputReadingContent.value = '';
+    this.el.inputReadingCitation.value = '';
   }
 
   /**
@@ -431,11 +505,18 @@ export class UIController {
                 <button type="button" class="btn btn--secondary btn--sm" data-action="share-whatsapp" data-code="${escapeHtml(tok.code)}">
                   Enviar no WhatsApp
                 </button>
-                ${
-                  tok.active && !isExpired
-                    ? `<button type="button" class="btn btn--danger-ghost btn--sm" data-action="revoke-token" data-token-id="${escapeHtml(tok.id)}">Desativar</button>`
-                    : ''
-                }
+                <button type="button" class="btn btn--secondary btn--sm" data-action="extend-token" data-token-id="${escapeHtml(tok.id)}">
+                  Prorrogar +7d
+                </button>
+                <button
+                  type="button"
+                  class="btn ${tok.active ? 'btn--danger-ghost' : 'btn--secondary'} btn--sm"
+                  data-action="toggle-token-active"
+                  data-token-id="${escapeHtml(tok.id)}"
+                  data-next-active="${String(!tok.active)}"
+                >
+                  ${tok.active ? 'Desativar' : 'Ativar'}
+                </button>
               </div>
             </div>
           `;
@@ -458,15 +539,26 @@ export class UIController {
               (enc) => `
               <div class="admin-encouragement-row">
                 <span>“${escapeHtml(enc.text)}” ${enc.citation ? `<strong>(${escapeHtml(enc.citation)})</strong>` : ''}</span>
-                <button
-                  type="button"
-                  class="btn btn--danger-ghost btn--sm"
-                  data-action="delete-encouragement"
-                  data-mission-id="${escapeHtml(mission.id)}"
-                  data-encouragement-id="${escapeHtml(enc.id)}"
-                >
-                  ×
-                </button>
+                <div class="item-actions">
+                  <button
+                    type="button"
+                    class="btn btn--secondary btn--sm"
+                    data-action="edit-encouragement"
+                    data-mission-id="${escapeHtml(mission.id)}"
+                    data-encouragement-id="${escapeHtml(enc.id)}"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--danger-ghost btn--sm"
+                    data-action="delete-encouragement"
+                    data-mission-id="${escapeHtml(mission.id)}"
+                    data-encouragement-id="${escapeHtml(enc.id)}"
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
             `,
             )
@@ -480,6 +572,14 @@ export class UIController {
               </div>
               <span class="admin-mission-meta">${typeLabel} • Meta: ${mission.targetDays} dias/semana</span>
               <div class="item-actions">
+                <button
+                  type="button"
+                  class="btn btn--secondary btn--sm"
+                  data-action="edit-mission"
+                  data-mission-id="${escapeHtml(mission.id)}"
+                >
+                  Editar
+                </button>
                 <button
                   type="button"
                   class="btn btn--secondary btn--sm"
@@ -503,9 +603,13 @@ export class UIController {
                 <span class="admin-mission-meta"><strong>Incentivos vinculados (${encouragements.length})</strong></span>
                 ${encListHtml}
                 <form class="admin-inline-enc-form" data-action="add-encouragement-form" data-mission-id="${escapeHtml(mission.id)}">
+                  <input type="hidden" name="encouragementId" value="">
                   <input type="text" name="text" class="form-input" placeholder="Adicionar frase de incentivo..." required>
                   <input type="text" name="citation" class="form-input" placeholder="Citação (ex.: Diário da Juventude, p. 55)">
-                  <button type="submit" class="btn btn--secondary btn--sm">Adicionar incentivo</button>
+                  <div class="item-actions">
+                    <button type="submit" class="btn btn--secondary btn--sm" data-role="enc-submit">Adicionar incentivo</button>
+                    <button type="button" class="btn btn--ghost btn--sm is-hidden" data-action="cancel-encouragement-edit">Cancelar</button>
+                  </div>
                 </form>
               </div>
             </div>
@@ -524,14 +628,24 @@ export class UIController {
           <div class="admin-mission-item">
             <div class="admin-mission-item__header">
               <strong>${formatDateBr(`${reading.readingDate}T12:00:00`)}${reading.title ? ` — ${escapeHtml(reading.title)}` : ''}</strong>
-              <button
-                type="button"
-                class="btn btn--danger-ghost btn--sm"
-                data-action="delete-reading"
-                data-reading-id="${escapeHtml(reading.id)}"
-              >
-                Remover
-              </button>
+              <div class="item-actions">
+                <button
+                  type="button"
+                  class="btn btn--secondary btn--sm"
+                  data-action="edit-reading"
+                  data-reading-id="${escapeHtml(reading.id)}"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--danger-ghost btn--sm"
+                  data-action="delete-reading"
+                  data-reading-id="${escapeHtml(reading.id)}"
+                >
+                  Remover
+                </button>
+              </div>
             </div>
             <p class="admin-reading-preview">${escapeHtml(reading.content)}</p>
             ${reading.citation ? `<span class="admin-mission-meta">${escapeHtml(reading.citation)}</span>` : ''}
