@@ -13,7 +13,7 @@ export const AppConfig = {
    * Quando o logo estiver pronto, salve o arquivo na pasta (ex.: 'assets/logo-encontro.png')
    * e informe o caminho abaixo para substituir automaticamente o emblema tricolor.
    */
-  eventName: '2º Encontro da JS',
+  eventName: '2º Encontro da JS da CRE SUL',
   eventTheme: 'Juventude Soka que vive com base em um nobre ideal',
   eventDate: '2027-03-06',
   eventEndDate: '2027-03-07',
