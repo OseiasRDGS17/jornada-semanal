@@ -9,6 +9,17 @@ export const AppConfig = {
   footerNote: 'Espaço coletivo e anônimo — sem rankings, apenas incentivo mútuo.',
 
   /**
+   * Identidade do Encontro (Tema, Contagem Regressiva e Logo).
+   * Quando o logo estiver pronto, salve o arquivo na pasta (ex.: 'assets/logo-encontro.png')
+   * e informe o caminho abaixo para substituir automaticamente o emblema tricolor.
+   */
+  eventName: '2º Encontro da JS',
+  eventTheme: 'Juventude Soka que vive com base em um nobre ideal',
+  eventDate: '2027-03-06',
+  eventEndDate: '2027-03-07',
+  eventLogoUrl: '',
+
+  /**
    * Senha simples para acessar a aba de Organização (Admin).
    * Recomenda-se alterar antes de publicar para o grupo.
    */
@@ -34,7 +45,10 @@ export const AppConfig = {
       title: 'Realizar 5 minutos de Daimoku',
       description: 'Reserve ao menos 5 minutinhos por dia nesta semana para recitar Daimoku com calma e foco.',
       type: 'weekly',
+      trackingMode: 'daily',
       targetDays: 7,
+      startDate: '',
+      endDate: '',
       active: true,
       encouragements: [
         {
@@ -45,11 +59,26 @@ export const AppConfig = {
       ],
     },
     {
+      id: 'special-gongyo-ano-novo',
+      title: 'Realizar o Gongyo de Ano Novo',
+      description: 'Iniciar 2027 com determinação renovada realizando o Gongyo de Ano Novo.',
+      type: 'weekly',
+      trackingMode: 'single',
+      targetDays: 1,
+      startDate: '2027-01-01',
+      endDate: '2027-01-04',
+      active: true,
+      encouragements: [],
+    },
+    {
       id: 'fixed-gongyo',
       title: 'Realizar o Gongyo',
       description: 'Prática diária de manhã ou à noite, no seu ritmo.',
       type: 'fixed',
+      trackingMode: 'daily',
       targetDays: 7,
+      startDate: '',
+      endDate: '',
       active: true,
       encouragements: [
         {
@@ -64,7 +93,10 @@ export const AppConfig = {
       title: 'Ler um incentivo',
       description: 'Ler uma passagem, orientação ou incentivo do dia.',
       type: 'fixed',
+      trackingMode: 'daily',
       targetDays: 7,
+      startDate: '',
+      endDate: '',
       active: true,
       encouragements: [],
     },
@@ -73,7 +105,10 @@ export const AppConfig = {
       title: 'Dormir um sono com qualidade',
       description: 'Cuidar do descanso para ter disposição nas atividades e no dia a dia.',
       type: 'fixed',
+      trackingMode: 'daily',
       targetDays: 7,
+      startDate: '',
+      endDate: '',
       active: true,
       encouragements: [],
     },

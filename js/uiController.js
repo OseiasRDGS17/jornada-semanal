@@ -1,5 +1,12 @@
 import { AppConfig } from './config.js';
-import { formatDateBr, formatWeekRange } from './dateUtils.js';
+import {
+  formatDateBr,
+  formatWeekRange,
+  getDaysUntil,
+  getMissionStatus,
+  isCheckinInMissionCycle,
+  toIsoDate,
+} from './dateUtils.js';
 
 /**
  * Escapa caracteres especiais HTML para evitar injeção de código em textos dinâmicos.
@@ -33,6 +40,14 @@ export class UIController {
       globalLoader: document.getElementById('global-loader'),
       toastRegion: document.getElementById('toast-region'),
 
+      // Brand & Event Banner
+      brandEmblem: document.getElementById('brand-emblem'),
+      brandLogo: document.getElementById('brand-logo'),
+      eventNameLabel: document.getElementById('event-name-label'),
+      eventThemeText: document.getElementById('event-theme-text'),
+      countdownNumber: document.getElementById('countdown-number'),
+      countdownLabel: document.getElementById('countdown-label'),
+
       // Views
       views: {
         auth: document.getElementById('view-auth'),
@@ -59,6 +74,7 @@ export class UIController {
       statActiveParticipantsLabel: document.getElementById('stat-active-participants-label'),
       statTotalCheckins: document.getElementById('stat-total-checkins'),
       statTotalCheckinsLabel: document.getElementById('stat-total-checkins-label'),
+      weeklyEvolutionChart: document.getElementById('weekly-evolution-chart'),
       dashboardList: document.getElementById('dashboard-missions-list'),
 
       // Admin
@@ -76,7 +92,11 @@ export class UIController {
       inputMissionTitle: document.getElementById('input-mission-title'),
       inputMissionDesc: document.getElementById('input-mission-desc'),
       inputMissionType: document.getElementById('input-mission-type'),
+      inputMissionTracking: document.getElementById('input-mission-tracking'),
+      missionTargetField: document.getElementById('mission-target-field'),
       inputMissionTarget: document.getElementById('input-mission-target'),
+      inputMissionStart: document.getElementById('input-mission-start'),
+      inputMissionEnd: document.getElementById('input-mission-end'),
 
       readingFormTitle: document.getElementById('reading-form-title'),
       btnReadingSubmit: document.getElementById('btn-reading-submit'),
@@ -98,6 +118,36 @@ export class UIController {
     this.el.appTitle.textContent = AppConfig.appName;
     this.el.appSubtitle.textContent = AppConfig.appSubtitle;
     this.el.footerNote.textContent = AppConfig.footerNote;
+
+    if (AppConfig.eventLogoUrl) {
+      this.el.brandLogo.src = AppConfig.eventLogoUrl;
+      this.el.brandLogo.alt = AppConfig.eventName || 'Logo do Encontro';
+      this.el.brandLogo.classList.remove('is-hidden');
+      this.el.brandEmblem.classList.add('is-hidden');
+    } else {
+      this.el.brandLogo.classList.add('is-hidden');
+      this.el.brandEmblem.classList.remove('is-hidden');
+    }
+
+    this.el.eventNameLabel.textContent = AppConfig.eventName || 'Encontro';
+    this.el.eventThemeText.textContent = `“${AppConfig.eventTheme}”`;
+
+    const daysToStart = getDaysUntil(AppConfig.eventDate);
+    const daysToEnd = getDaysUntil(AppConfig.eventEndDate || AppConfig.eventDate);
+
+    if (daysToStart > 1) {
+      this.el.countdownNumber.textContent = `Faltam ${daysToStart}`;
+      this.el.countdownLabel.textContent = 'dias para o Encontro';
+    } else if (daysToStart === 1) {
+      this.el.countdownNumber.textContent = 'É amanhã!';
+      this.el.countdownLabel.textContent = 'contagem final';
+    } else if (daysToEnd >= 0) {
+      this.el.countdownNumber.textContent = 'É hoje!';
+      this.el.countdownLabel.textContent = AppConfig.eventName;
+    } else {
+      this.el.countdownNumber.textContent = 'Concluído';
+      this.el.countdownLabel.textContent = 'gratos pela jornada!';
+    }
 
     if (cloudMode) {
       this.el.modeBadge.textContent = 'Online';
@@ -194,19 +244,34 @@ export class UIController {
   }
 
   /**
-   * Preenche o formulário de missão para edição ou restaura para criação quando null.
-   * @param {{id: string, title: string, description: string, type: string, targetDays: number} | null} mission
+   * Exibe ou oculta o campo de meta de dias conforme o formato de marcação da missão.
+   * @param {'daily'|'single'} trackingMode
    * @returns {void}
    */
-  setMissionEditMode(mission) {
+  syncMissionFormFields(trackingMode) {
+    this.el.missionTargetField.classList.toggle('is-hidden', trackingMode === 'single');
+  }
+
+  /**
+   * Preenche o formulário de missão para edição ou restaura para criação quando null.
+   * @param {{id: string, title: string, description: string, type: string, trackingMode?: string, targetDays: number, startDate?: string, endDate?: string} | null} mission
+   * @param {{start: string, end: string}} [defaultWeekBounds={start: '', end: ''}]
+   * @returns {void}
+   */
+  setMissionEditMode(mission, defaultWeekBounds = { start: '', end: '' }) {
     if (mission) {
+      const mode = mission.trackingMode === 'single' ? 'single' : 'daily';
       this.el.missionFormTitle.textContent = 'Editando Missão';
       this.el.btnMissionSubmit.textContent = 'Salvar alterações';
       this.el.btnMissionCancel.classList.remove('is-hidden');
       this.el.inputMissionTitle.value = mission.title || '';
       this.el.inputMissionDesc.value = mission.description || '';
       this.el.inputMissionType.value = mission.type === 'fixed' ? 'fixed' : 'weekly';
+      this.el.inputMissionTracking.value = mode;
       this.el.inputMissionTarget.value = String(mission.targetDays || 7);
+      this.el.inputMissionStart.value = mission.startDate || '';
+      this.el.inputMissionEnd.value = mission.endDate || '';
+      this.syncMissionFormFields(mode);
       this.el.missionFormTitle.scrollIntoView({ behavior: 'smooth', block: 'start' });
       this.el.inputMissionTitle.focus();
       return;
@@ -218,7 +283,11 @@ export class UIController {
     this.el.inputMissionTitle.value = '';
     this.el.inputMissionDesc.value = '';
     this.el.inputMissionType.value = 'weekly';
+    this.el.inputMissionTracking.value = 'daily';
     this.el.inputMissionTarget.value = '7';
+    this.el.inputMissionStart.value = defaultWeekBounds.start || '';
+    this.el.inputMissionEnd.value = defaultWeekBounds.end || '';
+    this.syncMissionFormFields('daily');
   }
 
   /**
@@ -273,15 +342,23 @@ export class UIController {
   }
 
   /**
-   * Renderiza a tela "Minhas Missões" com leitura do dia opcional e grade de 7 dias.
-   * @param {{participant: {id: string, nickname: string}, missions: Array, weekDays: Array, userCheckins: Array, todayReading: {readingDate: string, title: string, content: string, citation: string} | null}} data
+   * Renderiza a tela "Minhas Missões" com leitura do dia opcional e missões (diárias ou check único).
+   * @param {{participant: {id: string, nickname: string}, missions: Array, weekDays: Array, userCheckins: Array, weekKey: string, weeklyCount: number, todayReading: {readingDate: string, title: string, content: string, citation: string} | null}} data
    * @returns {void}
    */
-  renderMissionsView({ participant, missions, weekDays, userCheckins, todayReading }) {
+  renderMissionsView({
+    participant,
+    missions,
+    weekDays,
+    userCheckins,
+    weekKey,
+    weeklyCount,
+    todayReading,
+  }) {
     const greetingName = participant.nickname ? `, ${participant.nickname}` : '';
     this.el.participantGreeting.textContent = `Olá${greetingName}!`;
     this.el.weekRangeLabel.textContent = `Semana de ${formatWeekRange()}`;
-    this.el.personalProgressCount.textContent = String(userCheckins.length);
+    this.el.personalProgressCount.textContent = String(weeklyCount);
 
     this.#renderDailyReadingWidget(todayReading);
 
@@ -290,12 +367,16 @@ export class UIController {
     const fixedMissions = missions.filter((m) => m.type === 'fixed');
 
     this.el.weeklyList.innerHTML = weeklyMissions.length
-      ? weeklyMissions.map((m) => this.#buildMissionCardHtml(m, weekDays, checkinSet)).join('')
-      : '<p class="empty-state">Nenhuma missão semanal cadastrada ainda.</p>';
+      ? weeklyMissions
+          .map((m) => this.#buildMissionCardHtml(m, weekDays, checkinSet, userCheckins, weekKey))
+          .join('')
+      : '<p class="empty-state">Nenhuma missão semanal ativa neste momento.</p>';
 
     this.el.fixedList.innerHTML = fixedMissions.length
-      ? fixedMissions.map((m) => this.#buildMissionCardHtml(m, weekDays, checkinSet)).join('')
-      : '<p class="empty-state">Nenhuma missão fixa cadastrada ainda.</p>';
+      ? fixedMissions
+          .map((m) => this.#buildMissionCardHtml(m, weekDays, checkinSet, userCheckins, weekKey))
+          .join('')
+      : '<p class="empty-state">Nenhuma missão fixa ativa neste momento.</p>';
   }
 
   /**
@@ -332,37 +413,114 @@ export class UIController {
   }
 
   /**
-   * Monta o HTML de um card de missão individual com incentivos vinculados e botões dos 7 dias.
-   * @param {{id: string, title: string, description: string, targetDays: number, encouragements?: Array<{id: string, text: string, citation: string}>}} mission
-   * @param {Array} weekDays
-   * @param {Set<string>} checkinSet
+   * Monta o HTML dos incentivos de uma missão (direto se curto e único, ou expansível se longo/múltiplo).
+   * @param {Array<{id: string, text: string, citation: string}>} encouragements
    * @returns {string}
    */
-  #buildMissionCardHtml(mission, weekDays, checkinSet) {
+  #buildEncouragementsHtml(encouragements) {
+    if (!encouragements.length) return '';
+
+    const single = encouragements.length === 1 ? encouragements[0] : null;
+    const isShortSingle =
+      single && single.text.length <= 150 && !single.text.includes('\n');
+
+    if (isShortSingle) {
+      return `
+        <div class="mission-encouragements" aria-label="Incentivo da missão">
+          <p class="mission-encouragement-item">
+            <span class="mission-encouragement-item__quote">“${escapeHtml(single.text)}”</span>
+            ${single.citation ? `<span class="mission-encouragement-item__citation">(${escapeHtml(single.citation)})</span>` : ''}
+          </p>
+        </div>
+      `;
+    }
+
+    const summaryLabel = single
+      ? `Ler incentivo${single.citation ? ` (${escapeHtml(single.citation)})` : ''}`
+      : `Ler incentivos (${encouragements.length})`;
+
+    const itemsHtml = encouragements
+      .map(
+        (enc) => `
+        <p class="mission-encouragement-item mission-encouragement-item--multiline">
+          <span class="mission-encouragement-item__quote">“${escapeHtml(enc.text)}”</span>
+          ${enc.citation ? `<span class="mission-encouragement-item__citation">(${escapeHtml(enc.citation)})</span>` : ''}
+        </p>
+      `,
+      )
+      .join('');
+
+    return `
+      <details class="mission-enc-details">
+        <summary class="mission-enc-details__summary">
+          <span>${summaryLabel}</span>
+          <span class="mission-enc-details__chevron" aria-hidden="true">▼</span>
+        </summary>
+        <div class="mission-enc-details__body">
+          ${itemsHtml}
+        </div>
+      </details>
+    `;
+  }
+
+  /**
+   * Monta o HTML de um card de missão (diária Seg–Dom ou check único 1 toque).
+   * @param {{id: string, title: string, description: string, trackingMode?: string, targetDays: number, endDate?: string, encouragements?: Array<{id: string, text: string, citation: string}>}} mission
+   * @param {Array} weekDays
+   * @param {Set<string>} checkinSet
+   * @param {Array} userCheckins
+   * @param {string} weekKey
+   * @returns {string}
+   */
+  #buildMissionCardHtml(mission, weekDays, checkinSet, userCheckins, weekKey) {
+    const encouragements = Array.isArray(mission.encouragements) ? mission.encouragements : [];
+    const encouragementsHtml = this.#buildEncouragementsHtml(encouragements);
+
+    if (mission.trackingMode === 'single') {
+      const isCompleted = userCheckins.some(
+        (c) =>
+          c.missionId === mission.id &&
+          isCheckinInMissionCycle(c, mission, weekKey),
+      );
+      const validityHint = mission.endDate
+        ? `<p class="mission-validity-note">Disponível até ${formatDateBr(`${mission.endDate}T12:00:00`)}</p>`
+        : '';
+
+      return `
+        <article class="mission-card ${isCompleted ? 'mission-card--completed' : ''}">
+          <div class="mission-card__top">
+            <div>
+              <h4 class="mission-card__title">${escapeHtml(mission.title)}</h4>
+              ${mission.description ? `<p class="mission-card__desc">${escapeHtml(mission.description)}</p>` : ''}
+            </div>
+            <span class="mission-counter ${isCompleted ? 'mission-counter--done' : ''}">
+              ${isCompleted ? 'Realizada' : 'Pendente'}
+            </span>
+          </div>
+
+          ${encouragementsHtml}
+          ${validityHint}
+
+          <button
+            type="button"
+            class="btn-single-check ${isCompleted ? 'btn-single-check--done' : ''}"
+            data-action="toggle-single-mission"
+            data-mission-id="${escapeHtml(mission.id)}"
+            aria-pressed="${isCompleted}"
+          >
+            <span aria-hidden="true">${isCompleted ? '✓' : '○'}</span>
+            <span>${isCompleted ? 'Missão realizada!' : 'Marcar como realizada'}</span>
+          </button>
+        </article>
+      `;
+    }
+
     const doneCount = weekDays.reduce(
       (acc, day) => acc + (checkinSet.has(`${mission.id}::${day.dateStr}`) ? 1 : 0),
       0,
     );
     const isCompleted = doneCount >= mission.targetDays;
     const progressPercent = Math.min(100, Math.round((doneCount / mission.targetDays) * 100));
-
-    const encouragements = Array.isArray(mission.encouragements) ? mission.encouragements : [];
-    const encouragementsHtml = encouragements.length
-      ? `
-        <div class="mission-encouragements" aria-label="Incentivos da missão">
-          ${encouragements
-            .map(
-              (enc) => `
-              <p class="mission-encouragement-item">
-                <span class="mission-encouragement-item__quote">“${escapeHtml(enc.text)}”</span>
-                ${enc.citation ? `<span class="mission-encouragement-item__citation">(${escapeHtml(enc.citation)})</span>` : ''}
-              </p>
-            `,
-            )
-            .join('')}
-        </div>
-      `
-      : '';
 
     const daysHtml = weekDays
       .map((day) => {
@@ -417,8 +575,8 @@ export class UIController {
   }
 
   /**
-   * Renderiza o painel coletivo anônimo da semana.
-   * @param {{activeParticipants: number, totalCheckins: number, missions: Array}} summary
+   * Renderiza o painel coletivo anônimo da semana e o gráfico SVG de evolução semanal.
+   * @param {{activeParticipants: number, totalCheckins: number, missions: Array, weeklyEvolution?: Array}} summary
    * @returns {void}
    */
   renderDashboardView(summary) {
@@ -428,6 +586,8 @@ export class UIController {
     this.el.statTotalCheckins.textContent = String(summary.totalCheckins);
     this.el.statTotalCheckinsLabel.textContent =
       summary.totalCheckins === 1 ? 'registro na semana' : 'registros na semana';
+
+    this.#renderWeeklyEvolutionChart(summary.weeklyEvolution || []);
 
     if (!summary.missions.length) {
       this.el.dashboardList.innerHTML =
@@ -446,6 +606,19 @@ export class UIController {
         const typeLabel = item.type === 'weekly' ? 'Semanal' : 'Fixa';
         const pillClass = item.type === 'weekly' ? 'pill--yellow' : 'pill--blue';
 
+        const metricsHtml =
+          item.trackingMode === 'single'
+            ? `<span><strong>${item.participantsCount}</strong> ${item.participantsCount === 1 ? 'pessoa realizou' : 'pessoas realizaram'}</span>`
+            : `
+              <span><strong>${item.participantsCount}</strong> ${item.participantsCount === 1 ? 'pessoa realizou' : 'pessoas realizaram'}</span>
+              <span><strong>${item.totalCheckins}</strong> ${item.totalCheckins === 1 ? 'dia registrado' : 'dias registrados'}</span>
+              ${
+                item.completedGoalCount > 0
+                  ? `<span><strong>${item.completedGoalCount}</strong> ${item.completedGoalCount === 1 ? 'completou' : 'completaram'} ${item.targetDays}/${item.targetDays}</span>`
+                  : ''
+              }
+            `;
+
         return `
           <article class="collective-card">
             <div class="collective-card__top">
@@ -454,13 +627,7 @@ export class UIController {
             </div>
 
             <div class="collective-card__metrics">
-              <span><strong>${item.participantsCount}</strong> ${item.participantsCount === 1 ? 'pessoa realizou' : 'pessoas realizaram'}</span>
-              <span><strong>${item.totalCheckins}</strong> ${item.totalCheckins === 1 ? 'dia registrado' : 'dias registrados'}</span>
-              ${
-                item.completedGoalCount > 0
-                  ? `<span><strong>${item.completedGoalCount}</strong> ${item.completedGoalCount === 1 ? 'completou' : 'completaram'} ${item.targetDays}/${item.targetDays}</span>`
-                  : ''
-              }
+              ${metricsHtml}
             </div>
 
             <progress
@@ -476,11 +643,76 @@ export class UIController {
   }
 
   /**
-   * Renderiza a lista de tokens, missões (com incentivos) e leituras diárias na área do organizador.
-   * @param {{tokens: Array, missions: Array, readings: Array}} data
+   * Renderiza o gráfico SVG leve de evolução semanal de participantes únicos.
+   * @param {Array<{weekKey: string, label: string, participantsCount: number, isCurrentWeek: boolean}>} weeks
    * @returns {void}
    */
-  renderAdminView({ tokens, missions, readings }) {
+  #renderWeeklyEvolutionChart(weeks) {
+    if (!weeks.length) {
+      this.el.weeklyEvolutionChart.innerHTML =
+        '<p class="empty-state">Os dados semanais aparecerão aqui conforme o grupo registrar missões.</p>';
+      return;
+    }
+
+    const maxCount = Math.max(1, ...weeks.map((w) => w.participantsCount));
+    const barSlot = 64;
+    const svgWidth = Math.max(300, weeks.length * barSlot + 24);
+    const svgHeight = 152;
+    const baselineY = 114;
+    const maxBarHeight = 76;
+
+    const barsHtml = weeks
+      .map((week, idx) => {
+        const xCenter = 12 + idx * barSlot + barSlot / 2;
+        const barWidth = 28;
+        const barX = xCenter - barWidth / 2;
+        const barHeight =
+          week.participantsCount > 0
+            ? Math.max(8, Math.round((week.participantsCount / maxCount) * maxBarHeight))
+            : 3;
+        const barY = baselineY - barHeight;
+        const fill = week.isCurrentWeek ? '#1a56db' : '#93c5fd';
+        const labelFill = week.isCurrentWeek ? '#1542ad' : '#4b5563';
+        const labelWeight = week.isCurrentWeek ? '700' : '500';
+
+        return `
+          <g>
+            <text x="${xCenter}" y="${barY - 6}" text-anchor="middle" font-size="11" font-weight="700" fill="${labelFill}">
+              ${week.participantsCount}
+            </text>
+            <rect x="${barX}" y="${barY}" width="${barWidth}" height="${barHeight}" rx="6" fill="${fill}">
+              <title>Semana de ${escapeHtml(week.label)}: ${week.participantsCount} participantes</title>
+            </rect>
+            <text x="${xCenter}" y="${baselineY + 18}" text-anchor="middle" font-size="11" font-weight="${labelWeight}" fill="${labelFill}">
+              ${escapeHtml(week.label)}
+            </text>
+          </g>
+        `;
+      })
+      .join('');
+
+    this.el.weeklyEvolutionChart.innerHTML = `
+      <svg
+        class="evolution-svg"
+        viewBox="0 0 ${svgWidth} ${svgHeight}"
+        width="${svgWidth}"
+        height="${svgHeight}"
+        role="img"
+        aria-label="Gráfico de evolução semanal de participantes"
+      >
+        <line x1="10" y1="${baselineY}" x2="${svgWidth - 10}" y2="${baselineY}" stroke="#e5e7eb" stroke-width="1" />
+        ${barsHtml}
+      </svg>
+    `;
+  }
+
+  /**
+   * Renderiza a lista de tokens, missões (com incentivos/validade) e leituras diárias no Admin.
+   * @param {{tokens: Array, missions: Array, readings: Array}} data
+   * @param {string} [todayIso]
+   * @returns {void}
+   */
+  renderAdminView({ tokens, missions, readings }, todayIso = toIsoDate(new Date())) {
     if (!tokens.length) {
       this.el.adminTokensList.innerHTML =
         '<p class="empty-state">Nenhum token criado ainda.</p>';
@@ -530,8 +762,16 @@ export class UIController {
     } else {
       this.el.adminMissionsList.innerHTML = missions
         .map((mission) => {
-          const typeLabel = mission.type === 'weekly' ? 'Semanal' : 'Fixa diária';
-          const statusLabel = mission.active ? 'Ativa' : 'Pausada';
+          const typeLabel = mission.type === 'weekly' ? 'Semanal' : 'Fixa';
+          const modeLabel =
+            mission.trackingMode === 'single'
+              ? 'Check único'
+              : `Diária • Meta: ${mission.targetDays} dias/semana`;
+          const status = getMissionStatus(mission, todayIso);
+          const validityLabel =
+            mission.startDate || mission.endDate
+              ? `Validade: ${mission.startDate ? formatDateBr(`${mission.startDate}T12:00:00`) : '...'} até ${mission.endDate ? formatDateBr(`${mission.endDate}T12:00:00`) : '...'}`
+              : 'Sem prazo definido';
           const encouragements = Array.isArray(mission.encouragements) ? mission.encouragements : [];
 
           const encListHtml = encouragements
@@ -568,9 +808,10 @@ export class UIController {
             <div class="admin-mission-item">
               <div class="admin-mission-item__header">
                 <strong>${escapeHtml(mission.title)}</strong>
-                <span class="pill ${mission.active ? 'pill--blue' : 'pill--neutral'}">${statusLabel}</span>
+                <span class="pill ${status.pillClass}">${status.label}</span>
               </div>
-              <span class="admin-mission-meta">${typeLabel} • Meta: ${mission.targetDays} dias/semana</span>
+              <span class="admin-mission-meta">${typeLabel} • ${modeLabel}</span>
+              <span class="admin-mission-meta">${validityLabel}</span>
               <div class="item-actions">
                 <button
                   type="button"
@@ -604,7 +845,7 @@ export class UIController {
                 ${encListHtml}
                 <form class="admin-inline-enc-form" data-action="add-encouragement-form" data-mission-id="${escapeHtml(mission.id)}">
                   <input type="hidden" name="encouragementId" value="">
-                  <input type="text" name="text" class="form-input" placeholder="Adicionar frase de incentivo..." required>
+                  <textarea name="text" class="form-input form-textarea" rows="3" placeholder="Cole ou digite a frase/trecho de incentivo..." required></textarea>
                   <input type="text" name="citation" class="form-input" placeholder="Citação (ex.: Diário da Juventude, p. 55)">
                   <div class="item-actions">
                     <button type="submit" class="btn btn--secondary btn--sm" data-role="enc-submit">Adicionar incentivo</button>

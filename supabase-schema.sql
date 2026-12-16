@@ -25,13 +25,16 @@ create table if not exists public.participants (
   created_at timestamptz not null default now()
 );
 
--- 3. Missões (semanais e fixas diárias)
+-- 3. Missões (semanais e fixas diárias, com suporte a check único e validade)
 create table if not exists public.missions (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   description text default '',
   type text not null check (type in ('weekly', 'fixed')),
+  tracking_mode text not null default 'daily' check (tracking_mode in ('daily', 'single')),
   target_days integer not null default 7 check (target_days between 1 and 7),
+  start_date date,
+  end_date date,
   active boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -95,9 +98,21 @@ insert into public.access_tokens (code, expires_at, active)
 values ('SEMANA2026', now() + interval '14 days', true)
 on conflict (code) do nothing;
 
-insert into public.missions (title, description, type, target_days, active)
+insert into public.missions (title, description, type, tracking_mode, target_days, start_date, end_date, active)
 values
-  ('Realizar 5 minutos de Daimoku', 'Reserve ao menos 5 minutinhos por dia nesta semana para recitar Daimoku com calma e foco.', 'weekly', 7, true),
-  ('Realizar o Gongyo', 'Prática diária de manhã ou à noite, no seu ritmo.', 'fixed', 7, true),
-  ('Ler um incentivo', 'Ler uma passagem, orientação ou incentivo do dia.', 'fixed', 7, true),
-  ('Dormir um sono com qualidade', 'Cuidar do descanso para ter disposição nas atividades e no dia a dia.', 'fixed', 7, true);
+  ('Realizar 5 minutos de Daimoku', 'Reserve ao menos 5 minutinhos por dia nesta semana para recitar Daimoku com calma e foco.', 'weekly', 'daily', 7, null, null, true),
+  ('Realizar o Gongyo de Ano Novo', 'Iniciar 2027 com determinação renovada realizando o Gongyo de Ano Novo.', 'weekly', 'single', 1, '2027-01-01', '2027-01-04', true),
+  ('Realizar o Gongyo', 'Prática diária de manhã ou à noite, no seu ritmo.', 'fixed', 'daily', 7, null, null, true),
+  ('Ler um incentivo', 'Ler uma passagem, orientação ou incentivo do dia.', 'fixed', 'daily', 7, null, null, true),
+  ('Dormir um sono com qualidade', 'Cuidar do descanso para ter disposição nas atividades e no dia a dia.', 'fixed', 'daily', 7, null, null, true);
+
+-- ============================================================================
+-- Migração rápida para bancos já existentes (rode apenas se já criou antes)
+-- ============================================================================
+-- alter table public.missions
+--   add column if not exists tracking_mode text not null default 'daily' check (tracking_mode in ('daily', 'single')),
+--   add column if not exists start_date date,
+--   add column if not exists end_date date;
+--
+-- insert into public.missions (title, description, type, tracking_mode, target_days, start_date, end_date, active)
+-- values ('Realizar o Gongyo de Ano Novo', 'Iniciar 2027 com determinação renovada realizando o Gongyo de Ano Novo.', 'weekly', 'single', 1, '2027-01-01', '2027-01-04', true);

@@ -1,5 +1,11 @@
 import { AppConfig } from './config.js';
-import { normalizePhone, toIsoDate } from './dateUtils.js';
+import {
+  formatShortWeekLabel,
+  getMissionStatus,
+  isCheckinInMissionCycle,
+  normalizePhone,
+  toIsoDate,
+} from './dateUtils.js';
 
 const KEYS = {
   missions: `${AppConfig.storagePrefix}_missions`,
@@ -250,15 +256,15 @@ export class DataService {
   }
 
   /**
-   * Lista as missões cadastradas juntamente com seus incentivos vinculados.
-   * @param {{includeInactive?: boolean}} [options]
-   * @returns {Promise<Array<{id: string, title: string, description: string, type: 'weekly'|'fixed', targetDays: number, active: boolean, encouragements: Array<{id: string, text: string, citation: string}>}>>}
+   * Lista as missões cadastradas juntamente com seus incentivos vinculados e janela de validade.
+   * @param {{includeInactive?: boolean, todayIso?: string}} [options]
+   * @returns {Promise<Array<{id: string, title: string, description: string, type: 'weekly'|'fixed', trackingMode: 'daily'|'single', targetDays: number, startDate: string, endDate: string, active: boolean, encouragements: Array<{id: string, text: string, citation: string}>}>>}
    */
-  async getMissions({ includeInactive = false } = {}) {
+  async getMissions({ includeInactive = false, todayIso = toIsoDate(new Date()) } = {}) {
     if (this.cloudMode) {
       let query = this.supabase
         .from('missions')
-        .select('id, title, description, type, target_days, active, mission_encouragements(id, text, citation)')
+        .select('*, mission_encouragements(id, text, citation)')
         .order('created_at', { ascending: true });
 
       if (!includeInactive) {
@@ -268,26 +274,70 @@ export class DataService {
       const { data, error } = await query;
       if (error) throw new Error('Não foi possível carregar as missões.');
 
+      const normalized = (data || []).map((row) => {
+        const trackingMode = row.tracking_mode === 'single' ? 'single' : 'daily';
+        return {
+          id: row.id,
+          title: row.title,
+          description: row.description || '',
+          type: row.type,
+          trackingMode,
+          targetDays: trackingMode === 'single' ? 1 : row.target_days || 7,
+          startDate: row.start_date || '',
+          endDate: row.end_date || '',
+          active: row.active,
+          encouragements: (row.mission_encouragements || []).map((enc) => ({
+            id: enc.id,
+            text: enc.text,
+            citation: enc.citation || '',
+          })),
+        };
+      });
+
+      return includeInactive
+        ? normalized
+        : normalized.filter((m) => getMissionStatus(m, todayIso).visibleToParticipants);
+    }
+
+    const missions = readLocal(KEYS.missions, []).map((m) => {
+      const trackingMode = m.trackingMode === 'single' ? 'single' : 'daily';
+      return {
+        ...m,
+        trackingMode,
+        targetDays: trackingMode === 'single' ? 1 : m.targetDays || 7,
+        startDate: m.startDate || '',
+        endDate: m.endDate || '',
+        encouragements: Array.isArray(m.encouragements) ? m.encouragements : [],
+      };
+    });
+
+    return includeInactive
+      ? missions
+      : missions.filter((m) => getMissionStatus(m, todayIso).visibleToParticipants);
+  }
+
+  /**
+   * Busca todos os registros de check-in armazenados (usado em missões especiais e no gráfico semanal).
+   * @returns {Promise<Array<{id?: string, participantId: string, missionId: string, weekKey: string, dateStr: string}>>}
+   */
+  async getAllCheckins() {
+    if (this.cloudMode) {
+      const { data, error } = await this.supabase
+        .from('checkins')
+        .select('id, participant_id, mission_id, week_key, checkin_date');
+
+      if (error) throw new Error('Não foi possível carregar os registros.');
+
       return (data || []).map((row) => ({
         id: row.id,
-        title: row.title,
-        description: row.description || '',
-        type: row.type,
-        targetDays: row.target_days || 7,
-        active: row.active,
-        encouragements: (row.mission_encouragements || []).map((enc) => ({
-          id: enc.id,
-          text: enc.text,
-          citation: enc.citation || '',
-        })),
+        participantId: row.participant_id,
+        missionId: row.mission_id,
+        weekKey: row.week_key,
+        dateStr: row.checkin_date,
       }));
     }
 
-    const missions = readLocal(KEYS.missions, []).map((m) => ({
-      ...m,
-      encouragements: Array.isArray(m.encouragements) ? m.encouragements : [],
-    }));
-    return includeInactive ? missions : missions.filter((m) => m.active);
+    return readLocal(KEYS.checkins, []);
   }
 
   /**
@@ -372,23 +422,100 @@ export class DataService {
   }
 
   /**
-   * Calcula o resumo coletivo e anônimo da semana (sem nomes nem rankings).
-   * @param {string} weekKey
-   * @returns {Promise<{activeParticipants: number, totalCheckins: number, missions: Array<{id: string, title: string, type: string, targetDays: number, participantsCount: number, completedGoalCount: number, totalCheckins: number}>}>}
+   * Marca ou desmarca uma missão de check único dentro do seu ciclo de validade.
+   * @param {{participantId: string, mission: {id: string, trackingMode?: string, startDate?: string, endDate?: string}, weekKey: string, todayIso: string}} params
+   * @returns {Promise<boolean>}
    */
-  async getCollectiveSummary(weekKey) {
-    const [missions, checkins] = await Promise.all([
-      this.getMissions({ includeInactive: false }),
-      this.getWeekCheckins(weekKey),
+  async toggleSingleMissionCheckin({ participantId, mission, weekKey, todayIso }) {
+    if (this.cloudMode) {
+      const { data: existingRows, error: selectErr } = await this.supabase
+        .from('checkins')
+        .select('id, week_key, checkin_date')
+        .eq('participant_id', participantId)
+        .eq('mission_id', mission.id);
+
+      if (selectErr) throw new Error('Erro ao consultar marcação da missão.');
+
+      const matchingIds = (existingRows || [])
+        .filter((row) =>
+          isCheckinInMissionCycle(
+            { weekKey: row.week_key, dateStr: row.checkin_date },
+            mission,
+            weekKey,
+          ),
+        )
+        .map((row) => row.id);
+
+      if (matchingIds.length > 0) {
+        const { error: delErr } = await this.supabase
+          .from('checkins')
+          .delete()
+          .in('id', matchingIds);
+        if (delErr) throw new Error('Erro ao desmarcar missão.');
+        return false;
+      }
+
+      const { error: insErr } = await this.supabase.from('checkins').insert({
+        participant_id: participantId,
+        mission_id: mission.id,
+        week_key: weekKey,
+        checkin_date: todayIso,
+      });
+      if (insErr) throw new Error('Erro ao registrar missão.');
+      return true;
+    }
+
+    const checkins = readLocal(KEYS.checkins, []);
+    const remaining = checkins.filter(
+      (c) =>
+        !(
+          c.participantId === participantId &&
+          c.missionId === mission.id &&
+          isCheckinInMissionCycle(c, mission, weekKey)
+        ),
+    );
+
+    if (remaining.length < checkins.length) {
+      writeLocal(KEYS.checkins, remaining);
+      return false;
+    }
+
+    checkins.push({
+      participantId,
+      missionId: mission.id,
+      weekKey,
+      dateStr: todayIso,
+    });
+    writeLocal(KEYS.checkins, checkins);
+    return true;
+  }
+
+  /**
+   * Calcula o resumo coletivo anônimo da semana e a evolução semanal de participantes únicos.
+   * @param {string} weekKey
+   * @param {string} [todayIso]
+   * @returns {Promise<{activeParticipants: number, totalCheckins: number, missions: Array, weeklyEvolution: Array<{weekKey: string, label: string, participantsCount: number, isCurrentWeek: boolean}>}>}
+   */
+  async getCollectiveSummary(weekKey, todayIso = toIsoDate(new Date())) {
+    const [missions, allCheckins] = await Promise.all([
+      this.getMissions({ includeInactive: false, todayIso }),
+      this.getAllCheckins(),
     ]);
 
-    const activeParticipantIds = new Set(checkins.map((c) => c.participantId));
+    const currentWeekCheckins = allCheckins.filter((c) => c.weekKey === weekKey);
+    const activeParticipantIds = new Set(currentWeekCheckins.map((c) => c.participantId));
 
     const missionStats = missions.map((mission) => {
-      const missionCheckins = checkins.filter((c) => c.missionId === mission.id);
+      const missionCheckins = allCheckins.filter(
+        (c) =>
+          c.missionId === mission.id && isCheckinInMissionCycle(c, mission, weekKey),
+      );
       const countByParticipant = new Map();
 
       for (const item of missionCheckins) {
+        if (mission.trackingMode === 'single') {
+          activeParticipantIds.add(item.participantId);
+        }
         countByParticipant.set(
           item.participantId,
           (countByParticipant.get(item.participantId) || 0) + 1,
@@ -406,6 +533,7 @@ export class DataService {
         id: mission.id,
         title: mission.title,
         type: mission.type,
+        trackingMode: mission.trackingMode,
         targetDays: mission.targetDays,
         participantsCount: countByParticipant.size,
         completedGoalCount,
@@ -413,10 +541,30 @@ export class DataService {
       };
     });
 
+    const participantsByWeek = new Map();
+    participantsByWeek.set(weekKey, new Set());
+    for (const checkin of allCheckins) {
+      if (!checkin.weekKey) continue;
+      if (!participantsByWeek.has(checkin.weekKey)) {
+        participantsByWeek.set(checkin.weekKey, new Set());
+      }
+      participantsByWeek.get(checkin.weekKey).add(checkin.participantId);
+    }
+
+    const weeklyEvolution = Array.from(participantsByWeek.keys())
+      .sort((a, b) => a.localeCompare(b))
+      .map((wk) => ({
+        weekKey: wk,
+        label: formatShortWeekLabel(wk),
+        participantsCount: participantsByWeek.get(wk).size,
+        isCurrentWeek: wk === weekKey,
+      }));
+
     return {
       activeParticipants: activeParticipantIds.size,
-      totalCheckins: checkins.length,
+      totalCheckins: currentWeekCheckins.length,
       missions: missionStats,
+      weeklyEvolution,
     };
   }
 
@@ -565,11 +713,19 @@ export class DataService {
   }
 
   /**
-   * Cria uma nova missão semanal ou fixa.
-   * @param {{title: string, description: string, type: 'weekly'|'fixed', targetDays: number}} params
+   * Cria uma nova missão semanal ou fixa com modo diário/check único e janela de validade opcional.
+   * @param {{title: string, description: string, type: 'weekly'|'fixed', trackingMode?: 'daily'|'single', targetDays: number, startDate?: string, endDate?: string}} params
    * @returns {Promise<void>}
    */
-  async createMission({ title, description, type, targetDays }) {
+  async createMission({
+    title,
+    description,
+    type,
+    trackingMode = 'daily',
+    targetDays,
+    startDate = '',
+    endDate = '',
+  }) {
     const cleanTitle = String(title || '').trim();
     if (cleanTitle.length < 3) {
       throw new Error('Informe um título com pelo menos 3 caracteres.');
@@ -577,14 +733,24 @@ export class DataService {
 
     const cleanDesc = String(description || '').trim();
     const safeType = type === 'fixed' ? 'fixed' : 'weekly';
-    const safeTarget = Math.max(1, Math.min(7, Number(targetDays) || 7));
+    const safeTracking = trackingMode === 'single' ? 'single' : 'daily';
+    const safeTarget = safeTracking === 'single' ? 1 : Math.max(1, Math.min(7, Number(targetDays) || 7));
+    const safeStart = String(startDate || '').trim() || null;
+    const safeEnd = String(endDate || '').trim() || null;
+
+    if (safeStart && safeEnd && safeEnd < safeStart) {
+      throw new Error('A data final não pode ser anterior à data inicial.');
+    }
 
     if (this.cloudMode) {
       const { error } = await this.supabase.from('missions').insert({
         title: cleanTitle,
         description: cleanDesc,
         type: safeType,
+        tracking_mode: safeTracking,
         target_days: safeTarget,
+        start_date: safeStart,
+        end_date: safeEnd,
         active: true,
       });
       if (error) throw new Error('Erro ao cadastrar missão.');
@@ -597,7 +763,10 @@ export class DataService {
       title: cleanTitle,
       description: cleanDesc,
       type: safeType,
+      trackingMode: safeTracking,
       targetDays: safeTarget,
+      startDate: safeStart || '',
+      endDate: safeEnd || '',
       active: true,
       encouragements: [],
     });
@@ -606,10 +775,19 @@ export class DataService {
 
   /**
    * Atualiza os dados de uma missão existente preservando marcações e incentivos.
-   * @param {{missionId: string, title: string, description: string, type: 'weekly'|'fixed', targetDays: number}} params
+   * @param {{missionId: string, title: string, description: string, type: 'weekly'|'fixed', trackingMode?: 'daily'|'single', targetDays: number, startDate?: string, endDate?: string}} params
    * @returns {Promise<void>}
    */
-  async updateMission({ missionId, title, description, type, targetDays }) {
+  async updateMission({
+    missionId,
+    title,
+    description,
+    type,
+    trackingMode = 'daily',
+    targetDays,
+    startDate = '',
+    endDate = '',
+  }) {
     const cleanTitle = String(title || '').trim();
     if (cleanTitle.length < 3) {
       throw new Error('Informe um título com pelo menos 3 caracteres.');
@@ -617,7 +795,14 @@ export class DataService {
 
     const cleanDesc = String(description || '').trim();
     const safeType = type === 'fixed' ? 'fixed' : 'weekly';
-    const safeTarget = Math.max(1, Math.min(7, Number(targetDays) || 7));
+    const safeTracking = trackingMode === 'single' ? 'single' : 'daily';
+    const safeTarget = safeTracking === 'single' ? 1 : Math.max(1, Math.min(7, Number(targetDays) || 7));
+    const safeStart = String(startDate || '').trim() || null;
+    const safeEnd = String(endDate || '').trim() || null;
+
+    if (safeStart && safeEnd && safeEnd < safeStart) {
+      throw new Error('A data final não pode ser anterior à data inicial.');
+    }
 
     if (this.cloudMode) {
       const { error } = await this.supabase
@@ -626,7 +811,10 @@ export class DataService {
           title: cleanTitle,
           description: cleanDesc,
           type: safeType,
+          tracking_mode: safeTracking,
           target_days: safeTarget,
+          start_date: safeStart,
+          end_date: safeEnd,
         })
         .eq('id', missionId);
       if (error) throw new Error('Erro ao atualizar missão.');
@@ -641,7 +829,10 @@ export class DataService {
             title: cleanTitle,
             description: cleanDesc,
             type: safeType,
+            trackingMode: safeTracking,
             targetDays: safeTarget,
+            startDate: safeStart || '',
+            endDate: safeEnd || '',
           }
         : m,
     );

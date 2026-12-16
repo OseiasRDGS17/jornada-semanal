@@ -22,11 +22,12 @@
   <div id="app-shell" class="app-shell layout-locked" inert>
     <header class="app-header">
       <div class="app-header__brand">
-        <div class="brand-emblem" aria-hidden="true">
+        <div id="brand-emblem" class="brand-emblem" aria-hidden="true">
           <span class="brand-emblem__dot brand-emblem__dot--blue"></span>
           <span class="brand-emblem__dot brand-emblem__dot--yellow"></span>
           <span class="brand-emblem__dot brand-emblem__dot--red"></span>
         </div>
+        <img id="brand-logo" class="brand-logo is-hidden" alt="Logo do Encontro">
         <div>
           <h1 id="app-title" class="app-header__title">Jornada Semanal</h1>
           <p id="app-subtitle" class="app-header__subtitle">Pequenos passos diários que fortalecem o grupo</p>
@@ -38,6 +39,17 @@
         <button id="btn-logout" type="button" class="btn btn--ghost btn--sm is-hidden">Sair</button>
       </div>
     </header>
+
+    <section id="event-banner" class="event-banner" aria-label="Tema e contagem regressiva do encontro">
+      <div class="event-banner__theme-wrap">
+        <span id="event-name-label" class="event-banner__eyebrow">2º Encontro da JS</span>
+        <p id="event-theme-text" class="event-banner__theme">“Juventude Soka que vive com base em um nobre ideal”</p>
+      </div>
+      <div id="event-countdown" class="event-countdown">
+        <span id="countdown-number" class="event-countdown__number">0</span>
+        <span id="countdown-label" class="event-countdown__label">dias para o Encontro</span>
+      </div>
+    </section>
 
     <nav id="main-nav" class="main-nav is-hidden" aria-label="Navegação principal">
       <button type="button" class="nav-tab is-active" data-nav="missions" aria-pressed="true">
@@ -149,7 +161,7 @@
           <header class="section-header">
             <div>
               <h3 id="weekly-missions-title" class="section-title">Missões da Semana</h3>
-              <p class="section-caption">Marque cada dia realizado até completar 7/7</p>
+              <p class="section-caption">Missões propostas para este período</p>
             </div>
             <span class="pill pill--yellow">Semanal</span>
           </header>
@@ -188,6 +200,18 @@
             </div>
           </div>
         </article>
+
+        <section class="mission-group" aria-labelledby="evolution-chart-title">
+          <header class="section-header">
+            <div>
+              <h3 id="evolution-chart-title" class="section-title">Evolução Semanal</h3>
+              <p class="section-caption">Quantidade anônima de participantes ativos por semana</p>
+            </div>
+          </header>
+          <article class="card evolution-card">
+            <div id="weekly-evolution-chart" class="evolution-chart-scroll"></div>
+          </article>
+        </section>
 
         <section class="mission-group" aria-labelledby="collective-list-title">
           <header class="section-header">
@@ -270,17 +294,37 @@
 
               <div class="form-grid form-grid--two">
                 <div class="form-field">
-                  <label for="input-mission-type" class="form-label">Tipo</label>
+                  <label for="input-mission-type" class="form-label">Categoria</label>
                   <select id="input-mission-type" class="form-input">
                     <option value="weekly">Missão da Semana</option>
                     <option value="fixed">Missão Fixa Diária</option>
                   </select>
                 </div>
                 <div class="form-field">
-                  <label for="input-mission-target" class="form-label">Meta de dias na semana</label>
-                  <input id="input-mission-target" type="number" class="form-input" min="1" max="7" value="7" required>
+                  <label for="input-mission-tracking" class="form-label">Formato de marcação</label>
+                  <select id="input-mission-tracking" class="form-input">
+                    <option value="daily">Diária (Seg a Dom)</option>
+                    <option value="single">Check único (1 toque)</option>
+                  </select>
                 </div>
               </div>
+
+              <div id="mission-target-field" class="form-field">
+                <label for="input-mission-target" class="form-label">Meta de dias na semana</label>
+                <input id="input-mission-target" type="number" class="form-input" min="1" max="7" value="7" required>
+              </div>
+
+              <div class="form-grid form-grid--two">
+                <div class="form-field">
+                  <label for="input-mission-start" class="form-label">Início <span class="optional-tag">(opcional)</span></label>
+                  <input id="input-mission-start" type="date" class="form-input">
+                </div>
+                <div class="form-field">
+                  <label for="input-mission-end" class="form-label">Fim <span class="optional-tag">(opcional)</span></label>
+                  <input id="input-mission-end" type="date" class="form-input">
+                </div>
+              </div>
+              <small class="form-hint">Missões da semana preenchem automaticamente a semana atual; missões fixas podem ficar sem prazo.</small>
 
               <div class="item-actions">
                 <button id="btn-mission-submit" type="submit" class="btn btn--primary">Adicionar missão</button>

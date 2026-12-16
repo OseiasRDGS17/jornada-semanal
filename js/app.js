@@ -1,6 +1,12 @@
 import { AppConfig } from './config.js';
 import { DataService } from './dataService.js';
-import { formatPhoneBr, getCurrentWeekDays, getWeekKey, toIsoDate } from './dateUtils.js';
+import {
+  formatPhoneBr,
+  getCurrentWeekDays,
+  getWeekEnd,
+  getWeekKey,
+  toIsoDate,
+} from './dateUtils.js';
 import { UIController } from './uiController.js';
 
 const dataService = new DataService();
@@ -12,6 +18,7 @@ const appState = {
   adminUnlocked: false,
   weekKey: getWeekKey(),
   weekDays: getCurrentWeekDays(),
+  activeMissions: [],
   editingMissionId: null,
   editingReadingId: null,
   adminCache: {
@@ -20,6 +27,17 @@ const appState = {
     readings: [],
   },
 };
+
+/**
+ * Retorna a segunda e o domingo da semana atual no formato YYYY-MM-DD.
+ * @returns {{start: string, end: string}}
+ */
+function getDefaultWeekBounds() {
+  return {
+    start: appState.weekKey,
+    end: toIsoDate(getWeekEnd()),
+  };
+}
 
 /**
  * Monta o link compartilhável contendo o token de acesso na query string.
@@ -45,31 +63,41 @@ async function loadViewData(viewName) {
     if (viewName === 'missions' && appState.participant) {
       const todayIso = toIsoDate(new Date());
       const [missions, allCheckins, todayReading] = await Promise.all([
-        dataService.getMissions({ includeInactive: false }),
-        dataService.getWeekCheckins(appState.weekKey),
+        dataService.getMissions({ includeInactive: false, todayIso }),
+        dataService.getAllCheckins(),
         dataService.getDailyReading(todayIso),
       ]);
+      appState.activeMissions = missions;
       const userCheckins = allCheckins.filter(
         (c) => c.participantId === appState.participant.id,
       );
+      const weeklyCount = userCheckins.filter(
+        (c) => c.weekKey === appState.weekKey,
+      ).length;
       ui.renderMissionsView({
         participant: appState.participant,
         missions,
         weekDays: appState.weekDays,
         userCheckins,
+        weekKey: appState.weekKey,
+        weeklyCount,
         todayReading,
       });
     } else if (viewName === 'dashboard') {
-      const summary = await dataService.getCollectiveSummary(appState.weekKey);
+      const summary = await dataService.getCollectiveSummary(
+        appState.weekKey,
+        toIsoDate(new Date()),
+      );
       ui.renderDashboardView(summary);
     } else if (viewName === 'admin' && appState.adminUnlocked) {
+      const todayIso = toIsoDate(new Date());
       const [tokens, missions, readings] = await Promise.all([
         dataService.getTokens(),
-        dataService.getMissions({ includeInactive: true }),
+        dataService.getMissions({ includeInactive: true, todayIso }),
         dataService.getAllDailyReadings(),
       ]);
       appState.adminCache = { tokens, missions, readings };
-      ui.renderAdminView({ tokens, missions, readings });
+      ui.renderAdminView({ tokens, missions, readings }, todayIso);
     }
   } catch (err) {
     ui.showToast(err.message || 'Ocorreu um erro ao carregar os dados.', 'error');
@@ -153,8 +181,33 @@ function bindEvents() {
     }
   });
 
-  // Marcação diária de missões (delegação)
+  // Marcação diária ou check único de missões (delegação)
   document.getElementById('view-missions').addEventListener('click', async (event) => {
+    const singleBtn = event.target.closest('[data-action="toggle-single-mission"]');
+    if (singleBtn && appState.participant) {
+      const mission = appState.activeMissions.find(
+        (m) => m.id === singleBtn.dataset.missionId,
+      );
+      if (!mission) return;
+
+      try {
+        const checked = await dataService.toggleSingleMissionCheckin({
+          participantId: appState.participant.id,
+          mission,
+          weekKey: appState.weekKey,
+          todayIso: toIsoDate(new Date()),
+        });
+        await loadViewData('missions');
+        ui.showToast(
+          checked ? 'Missão concluída! Parabéns!' : 'Marcação removida.',
+          checked ? 'success' : 'default',
+        );
+      } catch (err) {
+        ui.showToast(err.message || 'Erro ao salvar marcação.', 'error');
+      }
+      return;
+    }
+
     const button = event.target.closest('[data-action="toggle-checkin"]');
     if (!button || !appState.participant) return;
 
@@ -211,13 +264,35 @@ function bindEvents() {
     }
   });
 
+  // Alternância dinâmica do formulário de missão (formato e preenchimento semanal automático)
+  document.getElementById('input-mission-tracking').addEventListener('change', (event) => {
+    ui.syncMissionFormFields(event.currentTarget.value);
+  });
+
+  document.getElementById('input-mission-type').addEventListener('change', (event) => {
+    if (appState.editingMissionId) return;
+    const startInput = document.getElementById('input-mission-start');
+    const endInput = document.getElementById('input-mission-end');
+    if (event.currentTarget.value === 'weekly') {
+      const bounds = getDefaultWeekBounds();
+      startInput.value = bounds.start;
+      endInput.value = bounds.end;
+    } else {
+      startInput.value = '';
+      endInput.value = '';
+    }
+  });
+
   // Criar ou atualizar missão
   document.getElementById('mission-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const titleInput = document.getElementById('input-mission-title');
     const descInput = document.getElementById('input-mission-desc');
     const typeSelect = document.getElementById('input-mission-type');
+    const trackingSelect = document.getElementById('input-mission-tracking');
     const targetInput = document.getElementById('input-mission-target');
+    const startInput = document.getElementById('input-mission-start');
+    const endInput = document.getElementById('input-mission-end');
 
     try {
       if (appState.editingMissionId) {
@@ -226,19 +301,25 @@ function bindEvents() {
           title: titleInput.value,
           description: descInput.value,
           type: typeSelect.value,
+          trackingMode: trackingSelect.value,
           targetDays: Number(targetInput.value),
+          startDate: startInput.value,
+          endDate: endInput.value,
         });
         appState.editingMissionId = null;
-        ui.setMissionEditMode(null);
+        ui.setMissionEditMode(null, getDefaultWeekBounds());
         ui.showToast('Missão atualizada!', 'success');
       } else {
         await dataService.createMission({
           title: titleInput.value,
           description: descInput.value,
           type: typeSelect.value,
+          trackingMode: trackingSelect.value,
           targetDays: Number(targetInput.value),
+          startDate: startInput.value,
+          endDate: endInput.value,
         });
-        ui.setMissionEditMode(null);
+        ui.setMissionEditMode(null, getDefaultWeekBounds());
         ui.showToast('Missão adicionada!', 'success');
       }
       await loadViewData('admin');
@@ -249,7 +330,7 @@ function bindEvents() {
 
   document.getElementById('btn-mission-cancel').addEventListener('click', () => {
     appState.editingMissionId = null;
-    ui.setMissionEditMode(null);
+    ui.setMissionEditMode(null, getDefaultWeekBounds());
   });
 
   // Salvar ou atualizar leitura do dia
@@ -367,7 +448,7 @@ function bindEvents() {
       } else if (action === 'delete-mission') {
         if (appState.editingMissionId === button.dataset.missionId) {
           appState.editingMissionId = null;
-          ui.setMissionEditMode(null);
+          ui.setMissionEditMode(null, getDefaultWeekBounds());
         }
         await dataService.deleteMission(button.dataset.missionId);
         ui.showToast('Missão removida.');
@@ -384,13 +465,13 @@ function bindEvents() {
           ?.querySelector('.admin-inline-enc-form');
         if (encouragement && form) {
           form.querySelector('input[name="encouragementId"]').value = encouragement.id;
-          form.querySelector('input[name="text"]').value = encouragement.text || '';
+          form.querySelector('[name="text"]').value = encouragement.text || '';
           form.querySelector('input[name="citation"]').value = encouragement.citation || '';
           form.querySelector('[data-role="enc-submit"]').textContent = 'Salvar incentivo';
           form
             .querySelector('[data-action="cancel-encouragement-edit"]')
             .classList.remove('is-hidden');
-          form.querySelector('input[name="text"]').focus();
+          form.querySelector('[name="text"]').focus();
         }
       } else if (action === 'cancel-encouragement-edit') {
         const form = button.closest('.admin-inline-enc-form');
@@ -443,6 +524,7 @@ async function bootstrap() {
   if (readingDateInput) {
     readingDateInput.value = toIsoDate(new Date());
   }
+  ui.setMissionEditMode(null, getDefaultWeekBounds());
 
   const params = new URLSearchParams(window.location.search);
   const urlToken = params.get('token');

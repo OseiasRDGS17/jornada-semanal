@@ -164,6 +164,81 @@ body {
   background-color: var(--color-bsgi-red);
 }
 
+.brand-logo {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+/* Banner do Tema e Contagem Regressiva */
+.event-banner {
+  background: linear-gradient(135deg, #ffffff 0%, var(--color-bsgi-blue-soft) 60%, var(--color-bsgi-yellow-soft) 100%);
+  border: 1px solid #dbeafe;
+  border-radius: var(--radius-lg);
+  padding: 0.85rem var(--space-4);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.event-banner__theme-wrap {
+  flex: 1;
+  min-width: 210px;
+}
+
+.event-banner__eyebrow {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-bsgi-blue);
+  margin-bottom: 2px;
+}
+
+.event-banner__theme {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.35;
+}
+
+.event-countdown {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface);
+  border: 1px solid #fde68a;
+  border-radius: var(--radius-md);
+  padding: 0.45rem 0.85rem;
+  min-width: 108px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.event-countdown__number {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-bsgi-blue);
+  line-height: 1.1;
+}
+
+.event-countdown__label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--color-bsgi-yellow-text);
+}
+
 .app-header__title {
   margin: 0;
   font-size: 1.2rem;
@@ -485,6 +560,115 @@ body {
   color: var(--color-text-subtle);
   font-style: normal;
   margin-left: 4px;
+}
+
+/* Incentivo expansível (trechos longos ou múltiplos) */
+.mission-enc-details {
+  border-left: 3px solid var(--color-bsgi-yellow);
+  background: var(--color-bg);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  overflow: hidden;
+}
+
+.mission-enc-details__summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-bsgi-yellow-text);
+  user-select: none;
+}
+
+.mission-enc-details__summary::-webkit-details-marker {
+  display: none;
+}
+
+.mission-enc-details__chevron {
+  font-size: 0.72rem;
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+
+.mission-enc-details[open] .mission-enc-details__chevron {
+  transform: rotate(180deg);
+}
+
+.mission-enc-details__body {
+  padding: 0 0.75rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mission-encouragement-item--multiline {
+  white-space: pre-line;
+}
+
+/* Botão de check único (1 toque) */
+.mission-validity-note {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--color-text-subtle);
+}
+
+.btn-single-check {
+  width: 100%;
+  appearance: none;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  padding: 0.78rem var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--color-bsgi-blue);
+  background: var(--color-bsgi-blue-soft);
+  color: var(--color-bsgi-blue-dark);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.btn-single-check:hover {
+  background: #dbeafe;
+}
+
+.btn-single-check:active {
+  transform: scale(0.98);
+}
+
+.btn-single-check--done {
+  border-style: solid;
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.btn-single-check--done:hover {
+  background: #dcfce7;
+}
+
+/* Gráfico de Evolução Semanal */
+.evolution-card {
+  padding: var(--space-4);
+}
+
+.evolution-chart-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.evolution-svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
 }
 
 /* Sub-bloco de incentivos na área Organizar */
