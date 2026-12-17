@@ -82,6 +82,7 @@ export class UIController {
       statActiveParticipantsLabel: document.getElementById('stat-active-participants-label'),
       statTotalCheckins: document.getElementById('stat-total-checkins'),
       statTotalCheckinsLabel: document.getElementById('stat-total-checkins-label'),
+      dashboardCutoffNote: document.getElementById('dashboard-cutoff-note'),
       weeklyEvolutionChart: document.getElementById('weekly-evolution-chart'),
       dashboardList: document.getElementById('dashboard-missions-list'),
 
@@ -104,6 +105,9 @@ export class UIController {
       adminReadingSearch: document.getElementById('admin-reading-search'),
       adminReadingsPagination: document.getElementById('admin-readings-pagination'),
       adminTokensList: document.getElementById('admin-tokens-list'),
+      inputCutoffDate: document.getElementById('input-cutoff-date'),
+      btnCutoffClear: document.getElementById('btn-cutoff-clear'),
+      cutoffStatusText: document.getElementById('cutoff-status-text'),
       adminMissionsList: document.getElementById('admin-missions-list'),
       adminReadingsList: document.getElementById('admin-readings-list'),
 
@@ -685,7 +689,7 @@ export class UIController {
 
   /**
    * Renderiza o painel coletivo anônimo da semana e o gráfico SVG de evolução semanal.
-   * @param {{activeParticipants: number, totalCheckins: number, missions: Array, weeklyEvolution?: Array}} summary
+   * @param {{activeParticipants: number, totalCheckins: number, cutoffDate?: string, missions: Array, weeklyEvolution?: Array}} summary
    * @returns {void}
    */
   renderDashboardView(summary) {
@@ -695,6 +699,16 @@ export class UIController {
     this.el.statTotalCheckins.textContent = String(summary.totalCheckins);
     this.el.statTotalCheckinsLabel.textContent =
       summary.totalCheckins === 1 ? 'registro na semana' : 'registros na semana';
+
+    if (this.el.dashboardCutoffNote) {
+      if (summary.cutoffDate) {
+        this.el.dashboardCutoffNote.textContent = `Contabilizando registros a partir de ${formatDateBr(`${summary.cutoffDate}T12:00:00`)}.`;
+        this.el.dashboardCutoffNote.classList.remove('is-hidden');
+      } else {
+        this.el.dashboardCutoffNote.textContent = '';
+        this.el.dashboardCutoffNote.classList.add('is-hidden');
+      }
+    }
 
     this.#renderWeeklyEvolutionChart(summary.weeklyEvolution || []);
 
@@ -780,8 +794,8 @@ export class UIController {
             ? Math.max(8, Math.round((week.participantsCount / maxCount) * maxBarHeight))
             : 3;
         const barY = baselineY - barHeight;
-        const fill = week.isCurrentWeek ? '#1a56db' : '#93c5fd';
-        const labelFill = week.isCurrentWeek ? '#1542ad' : '#4b5563';
+        const fill = week.isCurrentWeek ? '#313659' : '#b9bdd4';
+        const labelFill = week.isCurrentWeek ? '#313659' : '#575a72';
         const labelWeight = week.isCurrentWeek ? '700' : '500';
 
         return `
@@ -862,17 +876,18 @@ export class UIController {
 
   /**
    * Renderiza a área do Organizador com sub-abas, filtros, ordenador semanal e paginação por setas.
-   * @param {{tokens: Array, missions: Array, readings: Array}} data
+   * @param {{tokens: Array, missions: Array, readings: Array, cutoffDate?: string}} data
    * @param {{activeTab: 'missions'|'readings'|'tokens', missionTypeFilter: 'weekly'|'fixed'|'all', missionStatusFilter: string, missionSearch: string, missionPage: number, readingMonthFilter: string, readingSearch: string, readingPage: number}} adminUiState
    * @param {string} [todayIso]
    * @returns {{missionPage: number, totalMissionPages: number, readingPage: number, totalReadingPages: number}}
    */
-  renderAdminView({ tokens, missions, readings }, adminUiState, todayIso = toIsoDate(new Date())) {
+  renderAdminView({ tokens, missions, readings, cutoffDate = '' }, adminUiState, todayIso = toIsoDate(new Date())) {
     this.setAdminTab(adminUiState.activeTab || 'missions');
     if (this.el.adminReadingsTabCount) {
       this.el.adminReadingsTabCount.textContent = readings.length ? `(${readings.length})` : '';
     }
 
+    this.#renderCutoffConfig(cutoffDate);
     this.#renderAdminTokens(tokens);
     const missionPager = this.#renderAdminMissions(missions, adminUiState, todayIso);
     const readingPager = this.#renderAdminReadings(readings, adminUiState);
@@ -881,6 +896,25 @@ export class UIController {
       ...missionPager,
       ...readingPager,
     };
+  }
+
+  /**
+   * Atualiza o estado visual do formulário de data de corte na sub-aba Config. & Links.
+   * @param {string} cutoffDate
+   * @returns {void}
+   */
+  #renderCutoffConfig(cutoffDate) {
+    if (this.el.inputCutoffDate) {
+      this.el.inputCutoffDate.value = cutoffDate || '';
+    }
+    if (this.el.btnCutoffClear) {
+      this.el.btnCutoffClear.classList.toggle('is-hidden', !cutoffDate);
+    }
+    if (this.el.cutoffStatusText) {
+      this.el.cutoffStatusText.textContent = cutoffDate
+        ? `Ativa: ignorando registros de teste anteriores a ${formatDateBr(`${cutoffDate}T12:00:00`)}.`
+        : 'Sem data de corte definida — todos os registros estão sendo contabilizados.';
+    }
   }
 
   /**

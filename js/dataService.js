@@ -14,7 +14,11 @@ const KEYS = {
   checkins: `${AppConfig.storagePrefix}_checkins`,
   dailyReadings: `${AppConfig.storagePrefix}_daily_readings`,
   session: `${AppConfig.storagePrefix}_session`,
+  cutoffDate: `${AppConfig.storagePrefix}_cutoff_date`,
 };
+
+const CONFIG_PREFIX = '__CONFIG_';
+const CUTOFF_TOKEN_CODE = '__CONFIG_CUTOFF__';
 
 const SERRA_MARKER = '\n\n[SERRA]\n';
 
@@ -183,7 +187,7 @@ export class DataService {
    */
   async validateToken(rawCode) {
     const code = String(rawCode || '').trim().toUpperCase();
-    if (!code) {
+    if (!code || code.startsWith(CONFIG_PREFIX)) {
       return { valid: false, reason: 'Informe o código de acesso recebido no WhatsApp.' };
     }
 
@@ -530,22 +534,89 @@ export class DataService {
   }
 
   /**
+   * Obtém a data de corte opcional (YYYY-MM-DD) usada para contabilizar registros oficiais.
+   * @returns {Promise<string>}
+   */
+  async getCutoffDate() {
+    if (this.cloudMode) {
+      const { data, error } = await this.supabase
+        .from('access_tokens')
+        .select('expires_at')
+        .eq('code', CUTOFF_TOKEN_CODE)
+        .maybeSingle();
+
+      if (error || !data?.expires_at) return '';
+      return String(data.expires_at).slice(0, 10);
+    }
+
+    return String(readLocal(KEYS.cutoffDate, '') || '');
+  }
+
+  /**
+   * Salva ou remove a data de corte oficial sem apagar nenhum registro histórico.
+   * @param {string} isoDate
+   * @returns {Promise<string>}
+   */
+  async setCutoffDate(isoDate) {
+    const cleanDate = String(isoDate || '').trim();
+    if (cleanDate && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      throw new Error('Informe uma data de corte válida.');
+    }
+
+    if (this.cloudMode) {
+      if (!cleanDate) {
+        const { error } = await this.supabase
+          .from('access_tokens')
+          .delete()
+          .eq('code', CUTOFF_TOKEN_CODE);
+        if (error) throw new Error('Não foi possível limpar a data de corte.');
+        return '';
+      }
+
+      const { error } = await this.supabase
+        .from('access_tokens')
+        .upsert(
+          {
+            code: CUTOFF_TOKEN_CODE,
+            expires_at: `${cleanDate}T00:00:00.000Z`,
+            active: false,
+          },
+          { onConflict: 'code' },
+        );
+      if (error) throw new Error('Não foi possível salvar a data de corte.');
+      return cleanDate;
+    }
+
+    if (!cleanDate) {
+      localStorage.removeItem(KEYS.cutoffDate);
+      return '';
+    }
+    writeLocal(KEYS.cutoffDate, cleanDate);
+    return cleanDate;
+  }
+
+  /**
    * Calcula o resumo coletivo anônimo da semana e a evolução semanal de participantes únicos.
    * @param {string} weekKey
    * @param {string} [todayIso]
-   * @returns {Promise<{activeParticipants: number, totalCheckins: number, missions: Array, weeklyEvolution: Array<{weekKey: string, label: string, participantsCount: number, isCurrentWeek: boolean}>}>}
+   * @returns {Promise<{activeParticipants: number, totalCheckins: number, cutoffDate: string, missions: Array, weeklyEvolution: Array<{weekKey: string, label: string, participantsCount: number, isCurrentWeek: boolean}>}>}
    */
   async getCollectiveSummary(weekKey, todayIso = toIsoDate(new Date())) {
-    const [missions, allCheckins] = await Promise.all([
+    const [missions, allCheckins, cutoffDate] = await Promise.all([
       this.getMissions({ includeInactive: false, todayIso }),
       this.getAllCheckins(),
+      this.getCutoffDate(),
     ]);
 
-    const currentWeekCheckins = allCheckins.filter((c) => c.weekKey === weekKey);
+    const effectiveCheckins = cutoffDate
+      ? allCheckins.filter((c) => c.dateStr >= cutoffDate)
+      : allCheckins;
+
+    const currentWeekCheckins = effectiveCheckins.filter((c) => c.weekKey === weekKey);
     const activeParticipantIds = new Set(currentWeekCheckins.map((c) => c.participantId));
 
     const missionStats = missions.map((mission) => {
-      const missionCheckins = allCheckins.filter(
+      const missionCheckins = effectiveCheckins.filter(
         (c) =>
           c.missionId === mission.id && isCheckinInMissionCycle(c, mission, weekKey),
       );
@@ -582,7 +653,7 @@ export class DataService {
 
     const participantsByWeek = new Map();
     participantsByWeek.set(weekKey, new Set());
-    for (const checkin of allCheckins) {
+    for (const checkin of effectiveCheckins) {
       if (!checkin.weekKey) continue;
       if (!participantsByWeek.has(checkin.weekKey)) {
         participantsByWeek.set(checkin.weekKey, new Set());
@@ -602,13 +673,14 @@ export class DataService {
     return {
       activeParticipants: activeParticipantIds.size,
       totalCheckins: currentWeekCheckins.length,
+      cutoffDate,
       missions: missionStats,
       weeklyEvolution,
     };
   }
 
   /**
-   * Lista os tokens de acesso cadastrados (uso do organizador).
+   * Lista os tokens de acesso cadastrados (uso do organizador), ignorando registros internos de configuração.
    * @returns {Promise<Array<{id: string, code: string, expiresAt: string, active: boolean}>>}
    */
   async getTokens() {
@@ -620,15 +692,19 @@ export class DataService {
 
       if (error) throw new Error('Não foi possível listar os tokens.');
 
-      return (data || []).map((row) => ({
-        id: row.id,
-        code: row.code,
-        expiresAt: row.expires_at,
-        active: row.active,
-      }));
+      return (data || [])
+        .filter((row) => !String(row.code || '').startsWith(CONFIG_PREFIX))
+        .map((row) => ({
+          id: row.id,
+          code: row.code,
+          expiresAt: row.expires_at,
+          active: row.active,
+        }));
     }
 
-    return readLocal(KEYS.tokens, []);
+    return readLocal(KEYS.tokens, []).filter(
+      (tok) => !String(tok.code || '').startsWith(CONFIG_PREFIX),
+    );
   }
 
   /**
@@ -638,8 +714,8 @@ export class DataService {
    */
   async createToken({ code, validDays }) {
     const cleanCode = String(code || '').trim().toUpperCase().replace(/\s+/g, '');
-    if (cleanCode.length < 3) {
-      throw new Error('O código do token deve ter pelo menos 3 caracteres.');
+    if (cleanCode.length < 3 || cleanCode.startsWith(CONFIG_PREFIX)) {
+      throw new Error('Informe um código válido com pelo menos 3 caracteres.');
     }
 
     const days = Math.max(1, Math.min(90, Number(validDays) || 7));

@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Acompanhamento semanal de missões e hábitos diários em grupo, de forma leve e anônima.">
-  <meta name="theme-color" content="#1A56DB">
+  <meta name="theme-color" content="#313659">
   <title>Jornada Semanal</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -41,6 +41,13 @@
     </header>
 
     <section id="event-banner" class="event-banner" aria-label="Tema e contagem regressiva do encontro">
+      <svg class="event-banner__lotus" viewBox="0 0 120 76" aria-hidden="true" focusable="false">
+        <path d="M60 8C48 25 46 44 60 62C74 44 72 25 60 8Z" />
+        <path d="M32 22C34 40 43 54 57 64C45 48 43 32 32 22Z" />
+        <path d="M88 22C86 40 77 54 63 64C75 48 77 32 88 22Z" />
+        <path d="M14 42C24 56 38 64 56 67C39 60 28 50 14 42Z" />
+        <path d="M106 42C96 56 82 64 64 67C81 60 92 50 106 42Z" />
+      </svg>
       <div class="event-banner__theme-wrap">
         <span id="event-name-label" class="event-banner__eyebrow">2º Encontro da JS da CRE SUL</span>
         <p id="event-theme-text" class="event-banner__theme">“Juventude Soka que vive com base em um nobre ideal”</p>
@@ -199,6 +206,7 @@
               <span id="stat-total-checkins-label" class="stat-box__label">registros na semana</span>
             </div>
           </div>
+          <p id="dashboard-cutoff-note" class="cutoff-note is-hidden"></p>
         </article>
 
         <section class="mission-group" aria-labelledby="evolution-chart-title">
@@ -269,7 +277,7 @@
               data-admin-tab="tokens"
               aria-pressed="false"
             >
-              Links &amp; Tokens
+              Config. &amp; Links
             </button>
           </div>
 
@@ -447,8 +455,29 @@
             </article>
           </div>
 
-          <!-- SUB-ABA 3: LINKS E TOKENS -->
+          <!-- SUB-ABA 3: CONFIGURAÇÕES E LINKS -->
           <div id="admin-tab-tokens" class="admin-tab-panel is-hidden">
+            <article class="card">
+              <header class="card__header">
+                <div>
+                  <h3 class="card__title">Início Oficial (Data de corte)</h3>
+                  <p class="card__text">Defina a partir de qual data os registros passam a contar nos totais e no gráfico, ignorando testes anteriores sem apagá-los.</p>
+                </div>
+              </header>
+
+              <form id="cutoff-form" class="cutoff-form" novalidate>
+                <div class="form-field">
+                  <label for="input-cutoff-date" class="form-label">Contabilizar registros a partir de</label>
+                  <input id="input-cutoff-date" type="date" class="form-input">
+                </div>
+                <div class="item-actions">
+                  <button type="submit" class="btn btn--primary btn--sm">Salvar data de corte</button>
+                  <button id="btn-cutoff-clear" type="button" class="btn btn--ghost btn--sm is-hidden">Limpar</button>
+                </div>
+              </form>
+              <p id="cutoff-status-text" class="form-hint cutoff-status-text"></p>
+            </article>
+
             <article class="card">
               <header class="card__header">
                 <div>

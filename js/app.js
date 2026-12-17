@@ -29,6 +29,7 @@ const appState = {
     tokens: [],
     missions: [],
     readings: [],
+    cutoffDate: '',
   },
   adminUi: {
     activeTab: 'missions',
@@ -87,14 +88,17 @@ async function loadViewData(viewName) {
   try {
     if (viewName === 'missions' && appState.participant) {
       const todayIso = toIsoDate(new Date());
-      const [missions, allCheckins, todayReading] = await Promise.all([
+      const [missions, allCheckins, todayReading, cutoffDate] = await Promise.all([
         dataService.getMissions({ includeInactive: false, todayIso }),
         dataService.getAllCheckins(),
         dataService.getDailyReading(todayIso),
+        dataService.getCutoffDate(),
       ]);
       appState.activeMissions = missions;
       const userCheckins = allCheckins.filter(
-        (c) => c.participantId === appState.participant.id,
+        (c) =>
+          c.participantId === appState.participant.id &&
+          (!cutoffDate || c.dateStr >= cutoffDate),
       );
       const weeklyCount = userCheckins.filter(
         (c) => c.weekKey === appState.weekKey,
@@ -116,12 +120,13 @@ async function loadViewData(viewName) {
       ui.renderDashboardView(summary);
     } else if (viewName === 'admin' && appState.adminUnlocked) {
       const todayIso = toIsoDate(new Date());
-      const [tokens, missions, readings] = await Promise.all([
+      const [tokens, missions, readings, cutoffDate] = await Promise.all([
         dataService.getTokens(),
         dataService.getMissions({ includeInactive: true, todayIso }),
         dataService.getAllDailyReadings(),
+        dataService.getCutoffDate(),
       ]);
-      appState.adminCache = { tokens, missions, readings };
+      appState.adminCache = { tokens, missions, readings, cutoffDate };
       renderAdminFromCache();
     }
   } catch (err) {
@@ -286,6 +291,29 @@ function bindEvents() {
       await loadViewData('admin');
     } catch (err) {
       ui.showToast(err.message || 'Erro ao criar token.', 'error');
+    }
+  });
+
+  // Data de corte oficial (contabilização de registros)
+  document.getElementById('cutoff-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const cutoffInput = document.getElementById('input-cutoff-date');
+    try {
+      await dataService.setCutoffDate(cutoffInput.value);
+      ui.showToast('Data de corte salva!', 'success');
+      await loadViewData('admin');
+    } catch (err) {
+      ui.showToast(err.message || 'Erro ao salvar data de corte.', 'error');
+    }
+  });
+
+  document.getElementById('btn-cutoff-clear').addEventListener('click', async () => {
+    try {
+      await dataService.setCutoffDate('');
+      ui.showToast('Data de corte removida.');
+      await loadViewData('admin');
+    } catch (err) {
+      ui.showToast(err.message || 'Erro ao remover data de corte.', 'error');
     }
   });
 
