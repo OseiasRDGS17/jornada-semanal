@@ -18,6 +18,8 @@ export const AppConfig = {
   eventDate: '2027-03-06',
   eventEndDate: '2027-03-07',
   eventLogoUrl: '',
+  journeyStartMonday: '2026-12-21',
+  journeyTotalWeeks: 11,
 
   /**
    * Senha simples para acessar a aba de Organização (Admin).
@@ -44,6 +46,7 @@ export const AppConfig = {
       id: 'weekly-daimoku-5m',
       title: 'Realizar 5 minutos de Daimoku',
       description: 'Reserve ao menos 5 minutinhos por dia nesta semana para recitar Daimoku com calma e foco.',
+      serraNote: 'Nos Caminhos de Pedra, na Serra Gaúcha, cada bloco assentado sustenta uma história inteira — assim também cada minuto de oração constrói nossa jornada.',
       type: 'weekly',
       trackingMode: 'daily',
       targetDays: 7,

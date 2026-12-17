@@ -16,6 +16,38 @@ const KEYS = {
   session: `${AppConfig.storagePrefix}_session`,
 };
 
+const SERRA_MARKER = '\n\n[SERRA]\n';
+
+/**
+ * Separa a descrição principal da conexão opcional com a Serra Gaúcha armazenada em texto.
+ * @param {string} rawText
+ * @returns {{description: string, serraNote: string}}
+ */
+function parseDescriptionAndSerra(rawText) {
+  const normalized = String(rawText || '').replace(/\r\n/g, '\n');
+  const markerIndex = normalized.indexOf(SERRA_MARKER);
+  if (markerIndex === -1) {
+    return { description: normalized.trim(), serraNote: '' };
+  }
+  return {
+    description: normalized.slice(0, markerIndex).trim(),
+    serraNote: normalized.slice(markerIndex + SERRA_MARKER.length).trim(),
+  };
+}
+
+/**
+ * Combina descrição e nota opcional da Serra Gaúcha em um único campo de texto para persistência.
+ * @param {string} description
+ * @param {string} serraNote
+ * @returns {string}
+ */
+function combineDescriptionAndSerra(description, serraNote) {
+  const cleanDesc = String(description || '').trim();
+  const cleanSerra = String(serraNote || '').trim();
+  if (!cleanSerra) return cleanDesc;
+  return `${cleanDesc}${SERRA_MARKER}${cleanSerra}`;
+}
+
 /**
  * Gera um identificador único simples para o modo local.
  * @param {string} prefix
@@ -276,10 +308,12 @@ export class DataService {
 
       const normalized = (data || []).map((row) => {
         const trackingMode = row.tracking_mode === 'single' ? 'single' : 'daily';
+        const parsed = parseDescriptionAndSerra(row.description);
         return {
           id: row.id,
           title: row.title,
-          description: row.description || '',
+          description: parsed.description,
+          serraNote: parsed.serraNote,
           type: row.type,
           trackingMode,
           targetDays: trackingMode === 'single' ? 1 : row.target_days || 7,
@@ -301,8 +335,13 @@ export class DataService {
 
     const missions = readLocal(KEYS.missions, []).map((m) => {
       const trackingMode = m.trackingMode === 'single' ? 'single' : 'daily';
+      const parsed = m.serraNote
+        ? { description: m.description || '', serraNote: m.serraNote }
+        : parseDescriptionAndSerra(m.description);
       return {
         ...m,
+        description: parsed.description,
+        serraNote: parsed.serraNote,
         trackingMode,
         targetDays: trackingMode === 'single' ? 1 : m.targetDays || 7,
         startDate: m.startDate || '',
@@ -714,12 +753,13 @@ export class DataService {
 
   /**
    * Cria uma nova missão semanal ou fixa com modo diário/check único e janela de validade opcional.
-   * @param {{title: string, description: string, type: 'weekly'|'fixed', trackingMode?: 'daily'|'single', targetDays: number, startDate?: string, endDate?: string}} params
+   * @param {{title: string, description: string, serraNote?: string, type: 'weekly'|'fixed', trackingMode?: 'daily'|'single', targetDays: number, startDate?: string, endDate?: string}} params
    * @returns {Promise<void>}
    */
   async createMission({
     title,
     description,
+    serraNote = '',
     type,
     trackingMode = 'daily',
     targetDays,
@@ -732,6 +772,8 @@ export class DataService {
     }
 
     const cleanDesc = String(description || '').trim();
+    const cleanSerra = String(serraNote || '').trim();
+    const storedDesc = combineDescriptionAndSerra(cleanDesc, cleanSerra);
     const safeType = type === 'fixed' ? 'fixed' : 'weekly';
     const safeTracking = trackingMode === 'single' ? 'single' : 'daily';
     const safeTarget = safeTracking === 'single' ? 1 : Math.max(1, Math.min(7, Number(targetDays) || 7));
@@ -745,7 +787,7 @@ export class DataService {
     if (this.cloudMode) {
       const { error } = await this.supabase.from('missions').insert({
         title: cleanTitle,
-        description: cleanDesc,
+        description: storedDesc,
         type: safeType,
         tracking_mode: safeTracking,
         target_days: safeTarget,
@@ -762,6 +804,7 @@ export class DataService {
       id: generateId(safeType),
       title: cleanTitle,
       description: cleanDesc,
+      serraNote: cleanSerra,
       type: safeType,
       trackingMode: safeTracking,
       targetDays: safeTarget,
@@ -775,13 +818,14 @@ export class DataService {
 
   /**
    * Atualiza os dados de uma missão existente preservando marcações e incentivos.
-   * @param {{missionId: string, title: string, description: string, type: 'weekly'|'fixed', trackingMode?: 'daily'|'single', targetDays: number, startDate?: string, endDate?: string}} params
+   * @param {{missionId: string, title: string, description: string, serraNote?: string, type: 'weekly'|'fixed', trackingMode?: 'daily'|'single', targetDays: number, startDate?: string, endDate?: string}} params
    * @returns {Promise<void>}
    */
   async updateMission({
     missionId,
     title,
     description,
+    serraNote = '',
     type,
     trackingMode = 'daily',
     targetDays,
@@ -794,6 +838,8 @@ export class DataService {
     }
 
     const cleanDesc = String(description || '').trim();
+    const cleanSerra = String(serraNote || '').trim();
+    const storedDesc = combineDescriptionAndSerra(cleanDesc, cleanSerra);
     const safeType = type === 'fixed' ? 'fixed' : 'weekly';
     const safeTracking = trackingMode === 'single' ? 'single' : 'daily';
     const safeTarget = safeTracking === 'single' ? 1 : Math.max(1, Math.min(7, Number(targetDays) || 7));
@@ -809,7 +855,7 @@ export class DataService {
         .from('missions')
         .update({
           title: cleanTitle,
-          description: cleanDesc,
+          description: storedDesc,
           type: safeType,
           tracking_mode: safeTracking,
           target_days: safeTarget,
@@ -828,12 +874,42 @@ export class DataService {
             ...m,
             title: cleanTitle,
             description: cleanDesc,
+            serraNote: cleanSerra,
             type: safeType,
             trackingMode: safeTracking,
             targetDays: safeTarget,
             startDate: safeStart || '',
             endDate: safeEnd || '',
           }
+        : m,
+    );
+    writeLocal(KEYS.missions, updated);
+  }
+
+  /**
+   * Atualiza apenas as datas de início e fim de uma missão (usado pelo ordenador semanal).
+   * @param {string} missionId
+   * @param {string} startDate
+   * @param {string} endDate
+   * @returns {Promise<void>}
+   */
+  async updateMissionDates(missionId, startDate, endDate) {
+    const safeStart = String(startDate || '').trim() || null;
+    const safeEnd = String(endDate || '').trim() || null;
+
+    if (this.cloudMode) {
+      const { error } = await this.supabase
+        .from('missions')
+        .update({ start_date: safeStart, end_date: safeEnd })
+        .eq('id', missionId);
+      if (error) throw new Error('Erro ao atualizar datas da missão.');
+      return;
+    }
+
+    const missions = readLocal(KEYS.missions, []);
+    const updated = missions.map((m) =>
+      m.id === missionId
+        ? { ...m, startDate: safeStart || '', endDate: safeEnd || '' }
         : m,
     );
     writeLocal(KEYS.missions, updated);

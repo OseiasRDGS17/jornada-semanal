@@ -1,12 +1,20 @@
 import { AppConfig } from './config.js';
 import {
   formatDateBr,
+  formatDayMonthBr,
+  formatMonthYearBr,
   formatWeekRange,
   getDaysUntil,
+  getJourneyWeekNumber,
+  getJourneyWeeks,
   getMissionStatus,
   isCheckinInMissionCycle,
+  isSpecialMission,
   toIsoDate,
 } from './dateUtils.js';
+
+export const ADMIN_MISSIONS_PAGE_SIZE = 3;
+export const ADMIN_READINGS_PAGE_SIZE = 5;
 
 /**
  * Escapa caracteres especiais HTML para evitar injeção de código em textos dinâmicos.
@@ -81,23 +89,42 @@ export class UIController {
       adminGateCard: document.getElementById('admin-gate-card'),
       adminPanel: document.getElementById('admin-panel'),
       adminLoginError: document.getElementById('admin-login-error'),
+      adminSubtabs: document.querySelectorAll('[data-admin-tab]'),
+      adminReadingsTabCount: document.getElementById('admin-readings-tab-count'),
+      adminTabPanels: {
+        missions: document.getElementById('admin-tab-missions'),
+        readings: document.getElementById('admin-tab-readings'),
+        tokens: document.getElementById('admin-tab-tokens'),
+      },
+      adminMissionTypePills: document.getElementById('admin-mission-type-pills'),
+      adminMissionStatusFilter: document.getElementById('admin-mission-status-filter'),
+      adminMissionSearch: document.getElementById('admin-mission-search'),
+      adminMissionsPagination: document.getElementById('admin-missions-pagination'),
+      adminReadingsMonths: document.getElementById('admin-readings-months'),
+      adminReadingSearch: document.getElementById('admin-reading-search'),
+      adminReadingsPagination: document.getElementById('admin-readings-pagination'),
       adminTokensList: document.getElementById('admin-tokens-list'),
       adminMissionsList: document.getElementById('admin-missions-list'),
       adminReadingsList: document.getElementById('admin-readings-list'),
 
       // Admin Forms (Create / Edit)
+      missionFormDetails: document.getElementById('mission-form-details'),
       missionFormTitle: document.getElementById('mission-form-title'),
       btnMissionSubmit: document.getElementById('btn-mission-submit'),
       btnMissionCancel: document.getElementById('btn-mission-cancel'),
       inputMissionTitle: document.getElementById('input-mission-title'),
       inputMissionDesc: document.getElementById('input-mission-desc'),
+      inputMissionSerra: document.getElementById('input-mission-serra'),
       inputMissionType: document.getElementById('input-mission-type'),
       inputMissionTracking: document.getElementById('input-mission-tracking'),
       missionTargetField: document.getElementById('mission-target-field'),
       inputMissionTarget: document.getElementById('input-mission-target'),
+      missionWeekField: document.getElementById('mission-week-field'),
+      inputMissionWeek: document.getElementById('input-mission-week'),
       inputMissionStart: document.getElementById('input-mission-start'),
       inputMissionEnd: document.getElementById('input-mission-end'),
 
+      readingFormDetails: document.getElementById('reading-form-details'),
       readingFormTitle: document.getElementById('reading-form-title'),
       btnReadingSubmit: document.getElementById('btn-reading-submit'),
       btnReadingCancel: document.getElementById('btn-reading-cancel'),
@@ -157,8 +184,28 @@ export class UIController {
       this.el.modeBadge.textContent = 'Modo local';
     }
 
+    this.#populateJourneyWeekOptions();
     this.el.appShell.removeAttribute('inert');
     this.el.appShell.classList.remove('layout-locked');
+  }
+
+  /**
+   * Popula o seletor rápido de semanas da jornada no formulário de missão.
+   * @returns {void}
+   */
+  #populateJourneyWeekOptions() {
+    if (!this.el.inputMissionWeek) return;
+    const weeks = getJourneyWeeks(
+      AppConfig.journeyStartMonday || '2026-12-21',
+      AppConfig.journeyTotalWeeks || 11,
+    );
+    const optionsHtml = [
+      '<option value="">Personalizada / Missão Especial</option>',
+      ...weeks.map(
+        (w) => `<option value="${w.weekNumber}">${escapeHtml(w.label)}</option>`,
+      ),
+    ];
+    this.el.inputMissionWeek.innerHTML = optionsHtml.join('');
   }
 
   /**
@@ -244,34 +291,62 @@ export class UIController {
   }
 
   /**
-   * Exibe ou oculta o campo de meta de dias conforme o formato de marcação da missão.
+   * Exibe ou oculta campos condicionais conforme formato de marcação e categoria da missão.
    * @param {'daily'|'single'} trackingMode
+   * @param {'weekly'|'fixed'} [missionType]
    * @returns {void}
    */
-  syncMissionFormFields(trackingMode) {
+  syncMissionFormFields(trackingMode, missionType = this.el.inputMissionType.value) {
     this.el.missionTargetField.classList.toggle('is-hidden', trackingMode === 'single');
+    if (this.el.missionWeekField) {
+      this.el.missionWeekField.classList.toggle('is-hidden', missionType === 'fixed');
+    }
+  }
+
+  /**
+   * Sincroniza o seletor de Semana da Jornada a partir das datas atuais do formulário.
+   * @returns {void}
+   */
+  syncMissionWeekSelectFromDates() {
+    if (!this.el.inputMissionWeek) return;
+    const weekNumber = getJourneyWeekNumber(
+      this.el.inputMissionStart.value,
+      this.el.inputMissionEnd.value,
+      AppConfig.journeyStartMonday || '2026-12-21',
+    );
+    const maxWeeks = AppConfig.journeyTotalWeeks || 11;
+    this.el.inputMissionWeek.value =
+      weekNumber && weekNumber >= 1 && weekNumber <= maxWeeks ? String(weekNumber) : '';
   }
 
   /**
    * Preenche o formulário de missão para edição ou restaura para criação quando null.
-   * @param {{id: string, title: string, description: string, type: string, trackingMode?: string, targetDays: number, startDate?: string, endDate?: string} | null} mission
+   * @param {{id: string, title: string, description: string, serraNote?: string, type: string, trackingMode?: string, targetDays: number, startDate?: string, endDate?: string} | null} mission
    * @param {{start: string, end: string}} [defaultWeekBounds={start: '', end: ''}]
    * @returns {void}
    */
   setMissionEditMode(mission, defaultWeekBounds = { start: '', end: '' }) {
     if (mission) {
       const mode = mission.trackingMode === 'single' ? 'single' : 'daily';
+      const missionType = mission.type === 'fixed' ? 'fixed' : 'weekly';
       this.el.missionFormTitle.textContent = 'Editando Missão';
       this.el.btnMissionSubmit.textContent = 'Salvar alterações';
       this.el.btnMissionCancel.classList.remove('is-hidden');
       this.el.inputMissionTitle.value = mission.title || '';
       this.el.inputMissionDesc.value = mission.description || '';
-      this.el.inputMissionType.value = mission.type === 'fixed' ? 'fixed' : 'weekly';
+      if (this.el.inputMissionSerra) {
+        this.el.inputMissionSerra.value = mission.serraNote || '';
+      }
+      this.el.inputMissionType.value = missionType;
       this.el.inputMissionTracking.value = mode;
       this.el.inputMissionTarget.value = String(mission.targetDays || 7);
       this.el.inputMissionStart.value = mission.startDate || '';
       this.el.inputMissionEnd.value = mission.endDate || '';
-      this.syncMissionFormFields(mode);
+      this.syncMissionFormFields(mode, missionType);
+      this.syncMissionWeekSelectFromDates();
+      if (this.el.missionFormDetails) {
+        this.el.missionFormDetails.open = true;
+      }
       this.el.missionFormTitle.scrollIntoView({ behavior: 'smooth', block: 'start' });
       this.el.inputMissionTitle.focus();
       return;
@@ -282,12 +357,16 @@ export class UIController {
     this.el.btnMissionCancel.classList.add('is-hidden');
     this.el.inputMissionTitle.value = '';
     this.el.inputMissionDesc.value = '';
+    if (this.el.inputMissionSerra) {
+      this.el.inputMissionSerra.value = '';
+    }
     this.el.inputMissionType.value = 'weekly';
     this.el.inputMissionTracking.value = 'daily';
     this.el.inputMissionTarget.value = '7';
     this.el.inputMissionStart.value = defaultWeekBounds.start || '';
     this.el.inputMissionEnd.value = defaultWeekBounds.end || '';
-    this.syncMissionFormFields('daily');
+    this.syncMissionFormFields('daily', 'weekly');
+    this.syncMissionWeekSelectFromDates();
   }
 
   /**
@@ -305,6 +384,9 @@ export class UIController {
       this.el.inputReadingTitle.value = reading.title || '';
       this.el.inputReadingContent.value = reading.content || '';
       this.el.inputReadingCitation.value = reading.citation || '';
+      if (this.el.readingFormDetails) {
+        this.el.readingFormDetails.open = true;
+      }
       this.el.readingFormTitle.scrollIntoView({ behavior: 'smooth', block: 'start' });
       this.el.inputReadingTitle.focus();
       return;
@@ -413,31 +495,32 @@ export class UIController {
   }
 
   /**
-   * Monta o HTML dos incentivos de uma missão (direto se curto e único, ou expansível se longo/múltiplo).
+   * Monta o HTML dos incentivos com prévia inicial sempre visível e expansão sob demanda.
    * @param {Array<{id: string, text: string, citation: string}>} encouragements
    * @returns {string}
    */
   #buildEncouragementsHtml(encouragements) {
     if (!encouragements.length) return '';
 
-    const single = encouragements.length === 1 ? encouragements[0] : null;
+    const first = encouragements[0];
     const isShortSingle =
-      single && single.text.length <= 150 && !single.text.includes('\n');
+      encouragements.length === 1 &&
+      first.text.length <= 140 &&
+      !first.text.includes('\n');
 
     if (isShortSingle) {
       return `
         <div class="mission-encouragements" aria-label="Incentivo da missão">
           <p class="mission-encouragement-item">
-            <span class="mission-encouragement-item__quote">“${escapeHtml(single.text)}”</span>
-            ${single.citation ? `<span class="mission-encouragement-item__citation">(${escapeHtml(single.citation)})</span>` : ''}
+            <span class="mission-encouragement-item__quote">“${escapeHtml(first.text)}”</span>
+            ${first.citation ? `<span class="mission-encouragement-item__citation">(${escapeHtml(first.citation)})</span>` : ''}
           </p>
         </div>
       `;
     }
 
-    const summaryLabel = single
-      ? `Ler incentivo${single.citation ? ` (${escapeHtml(single.citation)})` : ''}`
-      : `Ler incentivos (${encouragements.length})`;
+    const extraCount = encouragements.length - 1;
+    const closedCta = extraCount > 0 ? `Ler completo (+${extraCount})` : 'Ler completo';
 
     const itemsHtml = encouragements
       .map(
@@ -453,8 +536,15 @@ export class UIController {
     return `
       <details class="mission-enc-details">
         <summary class="mission-enc-details__summary">
-          <span>${summaryLabel}</span>
-          <span class="mission-enc-details__chevron" aria-hidden="true">▼</span>
+          <div class="mission-enc-preview">
+            <p class="mission-enc-preview__quote">“${escapeHtml(first.text)}”</p>
+            ${first.citation ? `<span class="mission-enc-preview__citation">(${escapeHtml(first.citation)})</span>` : ''}
+          </div>
+          <div class="mission-enc-details__footer">
+            <span class="mission-enc-details__cta-closed">${closedCta}</span>
+            <span class="mission-enc-details__cta-open">Recolher</span>
+            <span class="mission-enc-details__chevron" aria-hidden="true">▼</span>
+          </div>
         </summary>
         <div class="mission-enc-details__body">
           ${itemsHtml}
@@ -464,8 +554,23 @@ export class UIController {
   }
 
   /**
+   * Monta o bloco opcional de conexão com a Serra Gaúcha exibido abaixo dos incentivos.
+   * @param {string} serraNote
+   * @returns {string}
+   */
+  #buildSerraNoteHtml(serraNote) {
+    if (!serraNote) return '';
+    return `
+      <div class="mission-serra-box" aria-label="Relação com a Serra Gaúcha">
+        <span class="pill pill--serra">Serra Gaúcha</span>
+        <p class="mission-serra-box__text">${escapeHtml(serraNote)}</p>
+      </div>
+    `;
+  }
+
+  /**
    * Monta o HTML de um card de missão (diária Seg–Dom ou check único 1 toque).
-   * @param {{id: string, title: string, description: string, trackingMode?: string, targetDays: number, endDate?: string, encouragements?: Array<{id: string, text: string, citation: string}>}} mission
+   * @param {{id: string, title: string, description: string, serraNote?: string, type: string, trackingMode?: string, targetDays: number, endDate?: string, encouragements?: Array<{id: string, text: string, citation: string}>}} mission
    * @param {Array} weekDays
    * @param {Set<string>} checkinSet
    * @param {Array} userCheckins
@@ -475,6 +580,8 @@ export class UIController {
   #buildMissionCardHtml(mission, weekDays, checkinSet, userCheckins, weekKey) {
     const encouragements = Array.isArray(mission.encouragements) ? mission.encouragements : [];
     const encouragementsHtml = this.#buildEncouragementsHtml(encouragements);
+    const serraHtml = this.#buildSerraNoteHtml(mission.serraNote || '');
+    const weeklyHighlightClass = mission.type === 'weekly' ? 'mission-card--weekly' : '';
 
     if (mission.trackingMode === 'single') {
       const isCompleted = userCheckins.some(
@@ -487,7 +594,7 @@ export class UIController {
         : '';
 
       return `
-        <article class="mission-card ${isCompleted ? 'mission-card--completed' : ''}">
+        <article class="mission-card ${weeklyHighlightClass} ${isCompleted ? 'mission-card--completed' : ''}">
           <div class="mission-card__top">
             <div>
               <h4 class="mission-card__title">${escapeHtml(mission.title)}</h4>
@@ -499,6 +606,7 @@ export class UIController {
           </div>
 
           ${encouragementsHtml}
+          ${serraHtml}
           ${validityHint}
 
           <button
@@ -547,7 +655,7 @@ export class UIController {
       .join('');
 
     return `
-      <article class="mission-card ${isCompleted ? 'mission-card--completed' : ''}">
+      <article class="mission-card ${weeklyHighlightClass} ${isCompleted ? 'mission-card--completed' : ''}">
         <div class="mission-card__top">
           <div>
             <h4 class="mission-card__title">${escapeHtml(mission.title)}</h4>
@@ -559,6 +667,7 @@ export class UIController {
         </div>
 
         ${encouragementsHtml}
+        ${serraHtml}
 
         <progress
           class="progress-track progress-native ${isCompleted ? 'progress-native--done' : ''}"
@@ -707,141 +816,334 @@ export class UIController {
   }
 
   /**
-   * Renderiza a lista de tokens, missões (com incentivos/validade) e leituras diárias no Admin.
-   * @param {{tokens: Array, missions: Array, readings: Array}} data
-   * @param {string} [todayIso]
+   * Alterna a sub-aba visível na área de Organização (Missões, Diário ou Links & Tokens).
+   * @param {'missions'|'readings'|'tokens'} activeTab
    * @returns {void}
    */
-  renderAdminView({ tokens, missions, readings }, todayIso = toIsoDate(new Date())) {
+  setAdminTab(activeTab) {
+    this.el.adminSubtabs.forEach((btn) => {
+      const isCurrent = btn.dataset.adminTab === activeTab;
+      btn.classList.toggle('is-active', isCurrent);
+      btn.setAttribute('aria-pressed', String(isCurrent));
+    });
+
+    Object.entries(this.el.adminTabPanels).forEach(([tabKey, panel]) => {
+      if (panel) {
+        panel.classList.toggle('is-hidden', tabKey !== activeTab);
+      }
+    });
+  }
+
+  /**
+   * Renderiza a barra de paginação com setas Anterior/Próxima.
+   * @param {HTMLElement} container
+   * @param {{page: number, totalPages: number, totalItems: number, unitLabel: string, prevAction: string, nextAction: string}} info
+   * @returns {void}
+   */
+  #renderPaginationBar(container, { page, totalPages, totalItems, unitLabel, prevAction, nextAction }) {
+    if (!container) return;
+    if (totalItems === 0 || totalPages <= 1) {
+      container.classList.add('is-hidden');
+      container.innerHTML = '';
+      return;
+    }
+
+    container.classList.remove('is-hidden');
+    container.innerHTML = `
+      <button type="button" class="btn btn--secondary btn--sm pager-btn" data-action="${prevAction}" ${page <= 1 ? 'disabled' : ''}>
+        ◀ Anterior
+      </button>
+      <span class="pager-bar__info">Página ${page} de ${totalPages} • ${totalItems} ${unitLabel}</span>
+      <button type="button" class="btn btn--secondary btn--sm pager-btn" data-action="${nextAction}" ${page >= totalPages ? 'disabled' : ''}>
+        Próxima ▶
+      </button>
+    `;
+  }
+
+  /**
+   * Renderiza a área do Organizador com sub-abas, filtros, ordenador semanal e paginação por setas.
+   * @param {{tokens: Array, missions: Array, readings: Array}} data
+   * @param {{activeTab: 'missions'|'readings'|'tokens', missionTypeFilter: 'weekly'|'fixed'|'all', missionStatusFilter: string, missionSearch: string, missionPage: number, readingMonthFilter: string, readingSearch: string, readingPage: number}} adminUiState
+   * @param {string} [todayIso]
+   * @returns {{missionPage: number, totalMissionPages: number, readingPage: number, totalReadingPages: number}}
+   */
+  renderAdminView({ tokens, missions, readings }, adminUiState, todayIso = toIsoDate(new Date())) {
+    this.setAdminTab(adminUiState.activeTab || 'missions');
+    if (this.el.adminReadingsTabCount) {
+      this.el.adminReadingsTabCount.textContent = readings.length ? `(${readings.length})` : '';
+    }
+
+    this.#renderAdminTokens(tokens);
+    const missionPager = this.#renderAdminMissions(missions, adminUiState, todayIso);
+    const readingPager = this.#renderAdminReadings(readings, adminUiState);
+
+    return {
+      ...missionPager,
+      ...readingPager,
+    };
+  }
+
+  /**
+   * Renderiza a lista de tokens na sub-aba Links & Tokens.
+   * @param {Array} tokens
+   * @returns {void}
+   */
+  #renderAdminTokens(tokens) {
     if (!tokens.length) {
       this.el.adminTokensList.innerHTML =
         '<p class="empty-state">Nenhum token criado ainda.</p>';
-    } else {
-      this.el.adminTokensList.innerHTML = tokens
-        .map((tok) => {
-          const isExpired = tok.expiresAt && new Date(tok.expiresAt) < new Date();
-          const statusLabel = !tok.active ? 'Desativado' : isExpired ? 'Expirado' : 'Ativo';
-          const statusClass = !tok.active || isExpired ? 'pill--red' : 'pill--blue';
-
-          return `
-            <div class="token-item">
-              <div class="token-item__header">
-                <span class="token-code">${escapeHtml(tok.code)}</span>
-                <span class="pill ${statusClass}">${statusLabel}</span>
-              </div>
-              <span class="token-meta">Validade: até ${formatDateBr(tok.expiresAt)}</span>
-              <div class="item-actions">
-                <button type="button" class="btn btn--secondary btn--sm" data-action="copy-token-link" data-code="${escapeHtml(tok.code)}">
-                  Copiar link
-                </button>
-                <button type="button" class="btn btn--secondary btn--sm" data-action="share-whatsapp" data-code="${escapeHtml(tok.code)}">
-                  Enviar no WhatsApp
-                </button>
-                <button type="button" class="btn btn--secondary btn--sm" data-action="extend-token" data-token-id="${escapeHtml(tok.id)}">
-                  Prorrogar +7d
-                </button>
-                <button
-                  type="button"
-                  class="btn ${tok.active ? 'btn--danger-ghost' : 'btn--secondary'} btn--sm"
-                  data-action="toggle-token-active"
-                  data-token-id="${escapeHtml(tok.id)}"
-                  data-next-active="${String(!tok.active)}"
-                >
-                  ${tok.active ? 'Desativar' : 'Ativar'}
-                </button>
-              </div>
-            </div>
-          `;
-        })
-        .join('');
+      return;
     }
 
-    if (!missions.length) {
+    this.el.adminTokensList.innerHTML = tokens
+      .map((tok) => {
+        const isExpired = tok.expiresAt && new Date(tok.expiresAt) < new Date();
+        const statusLabel = !tok.active ? 'Desativado' : isExpired ? 'Expirado' : 'Ativo';
+        const statusClass = !tok.active || isExpired ? 'pill--red' : 'pill--blue';
+
+        return `
+          <div class="token-item">
+            <div class="token-item__header">
+              <span class="token-code">${escapeHtml(tok.code)}</span>
+              <span class="pill ${statusClass}">${statusLabel}</span>
+            </div>
+            <span class="token-meta">Validade: até ${formatDateBr(tok.expiresAt)}</span>
+            <div class="item-actions">
+              <button type="button" class="btn btn--secondary btn--sm" data-action="copy-token-link" data-code="${escapeHtml(tok.code)}">
+                Copiar link
+              </button>
+              <button type="button" class="btn btn--secondary btn--sm" data-action="share-whatsapp" data-code="${escapeHtml(tok.code)}">
+                Enviar no WhatsApp
+              </button>
+              <button type="button" class="btn btn--secondary btn--sm" data-action="extend-token" data-token-id="${escapeHtml(tok.id)}">
+                Prorrogar +7d
+              </button>
+              <button
+                type="button"
+                class="btn ${tok.active ? 'btn--danger-ghost' : 'btn--secondary'} btn--sm"
+                data-action="toggle-token-active"
+                data-token-id="${escapeHtml(tok.id)}"
+                data-next-active="${String(!tok.active)}"
+              >
+                ${tok.active ? 'Desativar' : 'Ativar'}
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  /**
+   * Filtra, ordena cronologicamente e pagina as missões na sub-aba Missões do Admin.
+   * @param {Array} missions
+   * @param {{missionTypeFilter: string, missionStatusFilter: string, missionSearch: string, missionPage: number}} state
+   * @param {string} todayIso
+   * @returns {{missionPage: number, totalMissionPages: number}}
+   */
+  #renderAdminMissions(missions, state, todayIso) {
+    if (this.el.adminMissionTypePills) {
+      this.el.adminMissionTypePills
+        .querySelectorAll('[data-action="filter-mission-type"]')
+        .forEach((btn) => {
+          const isActive = btn.dataset.type === state.missionTypeFilter;
+          btn.classList.toggle('is-active', isActive);
+          btn.setAttribute('aria-pressed', String(isActive));
+        });
+    }
+    if (this.el.adminMissionStatusFilter) {
+      this.el.adminMissionStatusFilter.value = state.missionStatusFilter || 'all';
+    }
+    if (this.el.adminMissionSearch && this.el.adminMissionSearch.value !== (state.missionSearch || '')) {
+      this.el.adminMissionSearch.value = state.missionSearch || '';
+    }
+
+    const search = String(state.missionSearch || '').trim().toLowerCase();
+
+    const filtered = missions.filter((mission) => {
+      if (state.missionTypeFilter !== 'all' && mission.type !== state.missionTypeFilter) {
+        return false;
+      }
+      const status = getMissionStatus(mission, todayIso);
+      if (state.missionStatusFilter !== 'all' && status.code !== state.missionStatusFilter) {
+        return false;
+      }
+      if (search) {
+        const haystack = `${mission.title} ${mission.description} ${mission.serraNote || ''}`.toLowerCase();
+        if (!haystack.includes(search)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      if (a.type !== b.type) {
+        return a.type === 'weekly' ? -1 : 1;
+      }
+      if (a.type === 'weekly') {
+        const aDate = a.startDate || '9999-12-31';
+        const bDate = b.startDate || '9999-12-31';
+        if (aDate !== bDate) return aDate.localeCompare(bDate);
+        const aSpecial = isSpecialMission(a) ? 1 : 0;
+        const bSpecial = isSpecialMission(b) ? 1 : 0;
+        if (aSpecial !== bSpecial) return aSpecial - bSpecial;
+      }
+      return 0;
+    });
+
+    const totalMissionPages = Math.max(1, Math.ceil(sorted.length / ADMIN_MISSIONS_PAGE_SIZE));
+    const missionPage = Math.max(1, Math.min(state.missionPage || 1, totalMissionPages));
+    const startIdx = (missionPage - 1) * ADMIN_MISSIONS_PAGE_SIZE;
+    const paged = sorted.slice(startIdx, startIdx + ADMIN_MISSIONS_PAGE_SIZE);
+
+    this.#renderPaginationBar(this.el.adminMissionsPagination, {
+      page: missionPage,
+      totalPages: totalMissionPages,
+      totalItems: sorted.length,
+      unitLabel: sorted.length === 1 ? 'missão' : 'missões',
+      prevAction: 'missions-prev-page',
+      nextAction: 'missions-next-page',
+    });
+
+    if (!paged.length) {
       this.el.adminMissionsList.innerHTML =
-        '<p class="empty-state">Nenhuma missão cadastrada.</p>';
-    } else {
-      this.el.adminMissionsList.innerHTML = missions
-        .map((mission) => {
-          const typeLabel = mission.type === 'weekly' ? 'Semanal' : 'Fixa';
-          const modeLabel =
-            mission.trackingMode === 'single'
-              ? 'Check único'
-              : `Diária • Meta: ${mission.targetDays} dias/semana`;
-          const status = getMissionStatus(mission, todayIso);
-          const validityLabel =
-            mission.startDate || mission.endDate
-              ? `Validade: ${mission.startDate ? formatDateBr(`${mission.startDate}T12:00:00`) : '...'} até ${mission.endDate ? formatDateBr(`${mission.endDate}T12:00:00`) : '...'}`
-              : 'Sem prazo definido';
-          const encouragements = Array.isArray(mission.encouragements) ? mission.encouragements : [];
+        '<p class="empty-state">Nenhuma missão encontrada para esse filtro.</p>';
+      return { missionPage, totalMissionPages };
+    }
 
-          const encListHtml = encouragements
-            .map(
-              (enc) => `
-              <div class="admin-encouragement-row">
-                <span>“${escapeHtml(enc.text)}” ${enc.citation ? `<strong>(${escapeHtml(enc.citation)})</strong>` : ''}</span>
-                <div class="item-actions">
-                  <button
-                    type="button"
-                    class="btn btn--secondary btn--sm"
-                    data-action="edit-encouragement"
-                    data-mission-id="${escapeHtml(mission.id)}"
-                    data-encouragement-id="${escapeHtml(enc.id)}"
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn--danger-ghost btn--sm"
-                    data-action="delete-encouragement"
-                    data-mission-id="${escapeHtml(mission.id)}"
-                    data-encouragement-id="${escapeHtml(enc.id)}"
-                  >
-                    ×
-                  </button>
-                </div>
-              </div>
-            `,
-            )
-            .join('');
+    const startMonday = AppConfig.journeyStartMonday || '2026-12-21';
+    const maxWeeks = AppConfig.journeyTotalWeeks || 11;
 
-          return `
-            <div class="admin-mission-item">
-              <div class="admin-mission-item__header">
-                <strong>${escapeHtml(mission.title)}</strong>
-                <span class="pill ${status.pillClass}">${status.label}</span>
-              </div>
-              <span class="admin-mission-meta">${typeLabel} • ${modeLabel}</span>
-              <span class="admin-mission-meta">${validityLabel}</span>
+    this.el.adminMissionsList.innerHTML = paged
+      .map((mission) => {
+        const typeLabel = mission.type === 'weekly' ? 'Semanal' : 'Fixa';
+        const modeLabel =
+          mission.trackingMode === 'single'
+            ? 'Check único'
+            : `Diária • Meta: ${mission.targetDays} dias/semana`;
+        const status = getMissionStatus(mission, todayIso);
+        const special = isSpecialMission(mission);
+        const weekNum =
+          mission.type === 'weekly' && !special
+            ? getJourneyWeekNumber(mission.startDate, mission.endDate, startMonday)
+            : null;
+
+        const weekBadgeHtml = weekNum
+          ? `<span class="pill pill--yellow">Semana ${weekNum}</span>`
+          : special
+            ? '<span class="pill pill--special">Especial</span>'
+            : '';
+
+        const validityLabel =
+          mission.startDate || mission.endDate
+            ? `Período: ${mission.startDate ? formatDayMonthBr(mission.startDate) : '...'} – ${mission.endDate ? formatDayMonthBr(mission.endDate) : '...'}`
+            : 'Sem prazo definido';
+
+        const encouragements = Array.isArray(mission.encouragements) ? mission.encouragements : [];
+
+        const encListHtml = encouragements
+          .map(
+            (enc) => `
+            <div class="admin-encouragement-row">
+              <span>“${escapeHtml(enc.text)}” ${enc.citation ? `<strong>(${escapeHtml(enc.citation)})</strong>` : ''}</span>
               <div class="item-actions">
                 <button
                   type="button"
                   class="btn btn--secondary btn--sm"
-                  data-action="edit-mission"
+                  data-action="edit-encouragement"
                   data-mission-id="${escapeHtml(mission.id)}"
+                  data-encouragement-id="${escapeHtml(enc.id)}"
                 >
                   Editar
                 </button>
                 <button
                   type="button"
-                  class="btn btn--secondary btn--sm"
-                  data-action="toggle-mission-active"
-                  data-mission-id="${escapeHtml(mission.id)}"
-                  data-next-active="${String(!mission.active)}"
-                >
-                  ${mission.active ? 'Pausar' : 'Ativar'}
-                </button>
-                <button
-                  type="button"
                   class="btn btn--danger-ghost btn--sm"
-                  data-action="delete-mission"
+                  data-action="delete-encouragement"
                   data-mission-id="${escapeHtml(mission.id)}"
+                  data-encouragement-id="${escapeHtml(enc.id)}"
                 >
-                  Remover
+                  ×
                 </button>
               </div>
+            </div>
+          `,
+          )
+          .join('');
 
+        const reorderHtml =
+          mission.type === 'weekly' && !special
+            ? `
+              <button
+                type="button"
+                class="btn btn--secondary btn--sm"
+                data-action="shift-mission-week"
+                data-mission-id="${escapeHtml(mission.id)}"
+                data-direction="-1"
+                title="Mover para a semana anterior"
+                ${weekNum === 1 ? 'disabled' : ''}
+              >
+                ↑ Sem. ant.
+              </button>
+              <button
+                type="button"
+                class="btn btn--secondary btn--sm"
+                data-action="shift-mission-week"
+                data-mission-id="${escapeHtml(mission.id)}"
+                data-direction="1"
+                title="Mover para a próxima semana"
+                ${weekNum !== null && weekNum >= maxWeeks ? 'disabled' : ''}
+              >
+                ↓ Próx. sem.
+              </button>
+            `
+            : '';
+
+        return `
+          <div class="admin-mission-item">
+            <div class="admin-mission-item__header">
+              <strong>${escapeHtml(mission.title)}</strong>
+              <div class="item-badges">
+                ${weekBadgeHtml}
+                <span class="pill ${status.pillClass}">${status.label}</span>
+              </div>
+            </div>
+            <span class="admin-mission-meta">${typeLabel} • ${modeLabel} • ${validityLabel}</span>
+            ${mission.serraNote ? `<span class="admin-mission-meta admin-mission-meta--serra">Serra Gaúcha: ${escapeHtml(mission.serraNote)}</span>` : ''}
+            <div class="item-actions">
+              ${reorderHtml}
+              <button
+                type="button"
+                class="btn btn--secondary btn--sm"
+                data-action="edit-mission"
+                data-mission-id="${escapeHtml(mission.id)}"
+              >
+                Editar
+              </button>
+              <button
+                type="button"
+                class="btn btn--secondary btn--sm"
+                data-action="toggle-mission-active"
+                data-mission-id="${escapeHtml(mission.id)}"
+                data-next-active="${String(!mission.active)}"
+              >
+                ${mission.active ? 'Pausar' : 'Ativar'}
+              </button>
+              <button
+                type="button"
+                class="btn btn--danger-ghost btn--sm"
+                data-action="delete-mission"
+                data-mission-id="${escapeHtml(mission.id)}"
+              >
+                Remover
+              </button>
+            </div>
+
+            <details class="admin-enc-accordion">
+              <summary class="admin-enc-accordion__summary">
+                <span>Incentivos vinculados (${encouragements.length})</span>
+                <span class="admin-enc-accordion__chevron" aria-hidden="true">▼</span>
+              </summary>
               <div class="admin-encouragements-box">
-                <span class="admin-mission-meta"><strong>Incentivos vinculados (${encouragements.length})</strong></span>
                 ${encListHtml}
                 <form class="admin-inline-enc-form" data-action="add-encouragement-form" data-mission-id="${escapeHtml(mission.id)}">
                   <input type="hidden" name="encouragementId" value="">
@@ -853,47 +1155,122 @@ export class UIController {
                   </div>
                 </form>
               </div>
-            </div>
+            </details>
+          </div>
+        `;
+      })
+      .join('');
+
+    return { missionPage, totalMissionPages };
+  }
+
+  /**
+   * Filtra por mês/busca e pagina as páginas do Diário da Juventude no Admin.
+   * @param {Array} readings
+   * @param {{readingMonthFilter: string, readingSearch: string, readingPage: number}} state
+   * @returns {{readingPage: number, totalReadingPages: number}}
+   */
+  #renderAdminReadings(readings, state) {
+    const months = Array.from(
+      new Set(readings.map((r) => String(r.readingDate || '').slice(0, 7)).filter(Boolean)),
+    ).sort((a, b) => a.localeCompare(b));
+
+    if (this.el.adminReadingsMonths) {
+      const pills = [
+        { key: 'all', label: `Todos (${readings.length})` },
+        ...months.map((m) => ({
+          key: m,
+          label: formatMonthYearBr(m),
+        })),
+      ];
+      this.el.adminReadingsMonths.innerHTML = pills
+        .map((pill) => {
+          const isActive = (state.readingMonthFilter || 'all') === pill.key;
+          return `
+            <button
+              type="button"
+              class="filter-pill ${isActive ? 'is-active' : ''}"
+              data-action="filter-reading-month"
+              data-month="${escapeHtml(pill.key)}"
+              aria-pressed="${isActive}"
+            >
+              ${escapeHtml(pill.label)}
+            </button>
           `;
         })
         .join('');
     }
 
-    if (!readings.length) {
-      this.el.adminReadingsList.innerHTML =
-        '<p class="empty-state">Nenhuma leitura diária cadastrada ainda.</p>';
-    } else {
-      this.el.adminReadingsList.innerHTML = readings
-        .map(
-          (reading) => `
-          <div class="admin-mission-item">
-            <div class="admin-mission-item__header">
-              <strong>${formatDateBr(`${reading.readingDate}T12:00:00`)}${reading.title ? ` — ${escapeHtml(reading.title)}` : ''}</strong>
-              <div class="item-actions">
-                <button
-                  type="button"
-                  class="btn btn--secondary btn--sm"
-                  data-action="edit-reading"
-                  data-reading-id="${escapeHtml(reading.id)}"
-                >
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  class="btn btn--danger-ghost btn--sm"
-                  data-action="delete-reading"
-                  data-reading-id="${escapeHtml(reading.id)}"
-                >
-                  Remover
-                </button>
-              </div>
-            </div>
-            <p class="admin-reading-preview">${escapeHtml(reading.content)}</p>
-            ${reading.citation ? `<span class="admin-mission-meta">${escapeHtml(reading.citation)}</span>` : ''}
-          </div>
-        `,
-        )
-        .join('');
+    if (this.el.adminReadingSearch && this.el.adminReadingSearch.value !== (state.readingSearch || '')) {
+      this.el.adminReadingSearch.value = state.readingSearch || '';
     }
+
+    const search = String(state.readingSearch || '').trim().toLowerCase();
+    const filtered = readings.filter((r) => {
+      if (state.readingMonthFilter !== 'all' && !String(r.readingDate).startsWith(state.readingMonthFilter)) {
+        return false;
+      }
+      if (search) {
+        const brDate = formatDateBr(`${r.readingDate}T12:00:00`);
+        const haystack = `${r.readingDate} ${brDate} ${r.title || ''} ${r.content || ''} ${r.citation || ''}`.toLowerCase();
+        if (!haystack.includes(search)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...filtered].sort((a, b) => a.readingDate.localeCompare(b.readingDate));
+    const totalReadingPages = Math.max(1, Math.ceil(sorted.length / ADMIN_READINGS_PAGE_SIZE));
+    const readingPage = Math.max(1, Math.min(state.readingPage || 1, totalReadingPages));
+    const startIdx = (readingPage - 1) * ADMIN_READINGS_PAGE_SIZE;
+    const paged = sorted.slice(startIdx, startIdx + ADMIN_READINGS_PAGE_SIZE);
+
+    this.#renderPaginationBar(this.el.adminReadingsPagination, {
+      page: readingPage,
+      totalPages: totalReadingPages,
+      totalItems: sorted.length,
+      unitLabel: sorted.length === 1 ? 'página' : 'páginas',
+      prevAction: 'readings-prev-page',
+      nextAction: 'readings-next-page',
+    });
+
+    if (!paged.length) {
+      this.el.adminReadingsList.innerHTML =
+        '<p class="empty-state">Nenhuma leitura encontrada para esse mês ou busca.</p>';
+      return { readingPage, totalReadingPages };
+    }
+
+    this.el.adminReadingsList.innerHTML = paged
+      .map(
+        (reading) => `
+        <div class="admin-mission-item">
+          <div class="admin-mission-item__header">
+            <strong>${formatDateBr(`${reading.readingDate}T12:00:00`)}${reading.title ? ` — ${escapeHtml(reading.title)}` : ''}</strong>
+            <div class="item-actions">
+              <button
+                type="button"
+                class="btn btn--secondary btn--sm"
+                data-action="edit-reading"
+                data-reading-id="${escapeHtml(reading.id)}"
+              >
+                Editar
+              </button>
+              <button
+                type="button"
+                class="btn btn--danger-ghost btn--sm"
+                data-action="delete-reading"
+                data-reading-id="${escapeHtml(reading.id)}"
+              >
+                Remover
+              </button>
+            </div>
+          </div>
+          <p class="admin-reading-preview">${escapeHtml(reading.content)}</p>
+          ${reading.citation ? `<span class="admin-mission-meta">${escapeHtml(reading.citation)}</span>` : ''}
+        </div>
+      `,
+      )
+      .join('');
+
+    return { readingPage, totalReadingPages };
   }
 }

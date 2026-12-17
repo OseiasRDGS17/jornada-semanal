@@ -197,3 +197,118 @@ export function formatDateBr(isoString) {
   const year = date.getFullYear();
   return `${day}/${month}/${year}`;
 }
+
+/**
+ * Converte YYYY-MM-DD para milissegundos UTC ao meio-dia (evita desvios de fuso/horário de verão).
+ * @param {string} isoDate
+ * @returns {number | null}
+ */
+function parseIsoUtcNoon(isoDate) {
+  const [year, month, day] = String(isoDate || '').split('-').map(Number);
+  if (!year || !month || !day) return null;
+  return Date.UTC(year, month - 1, day, 12, 0, 0);
+}
+
+/**
+ * Soma ou subtrai dias em uma data no formato YYYY-MM-DD.
+ * @param {string} isoDate
+ * @param {number} days
+ * @returns {string}
+ */
+export function addDaysIso(isoDate, days) {
+  const [year, month, day] = String(isoDate || '').split('-').map(Number);
+  if (!year || !month || !day) return '';
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + Number(days || 0));
+  return toIsoDate(date);
+}
+
+/**
+ * Formata uma data YYYY-MM-DD de forma compacta (DD/MM).
+ * @param {string} isoDate
+ * @returns {string}
+ */
+export function formatDayMonthBr(isoDate) {
+  const [, month, day] = String(isoDate || '').split('-');
+  if (!day || !month) return '';
+  return `${day}/${month}`;
+}
+
+/**
+ * Verifica se um par de datas corresponde exatamente a uma semana fechada (Segunda a Domingo).
+ * @param {string} startIso
+ * @param {string} endIso
+ * @returns {boolean}
+ */
+export function isMondayToSunday(startIso, endIso) {
+  if (!startIso || !endIso) return false;
+  const [year, month, day] = String(startIso).split('-').map(Number);
+  if (!year || !month || !day) return false;
+  const startDate = new Date(year, month - 1, day);
+  if (startDate.getDay() !== 1) return false;
+  return addDaysIso(startIso, 6) === endIso;
+}
+
+/**
+ * Gera a lista ordenada de semanas da jornada a partir da segunda-feira inicial.
+ * @param {string} startMondayIso
+ * @param {number} totalWeeks
+ * @returns {Array<{weekNumber: number, startDate: string, endDate: string, label: string, shortLabel: string, monthKey: string}>}
+ */
+export function getJourneyWeeks(startMondayIso, totalWeeks = 11) {
+  const weeks = [];
+  for (let i = 0; i < totalWeeks; i += 1) {
+    const startDate = addDaysIso(startMondayIso, i * 7);
+    const endDate = addDaysIso(startDate, 6);
+    const rangeText = `${formatDayMonthBr(startDate)} – ${formatDayMonthBr(endDate)}`;
+    weeks.push({
+      weekNumber: i + 1,
+      startDate,
+      endDate,
+      label: `Semana ${i + 1} (${rangeText})`,
+      shortLabel: `Semana ${i + 1} • ${rangeText}`,
+      monthKey: startDate.slice(0, 7),
+    });
+  }
+  return weeks;
+}
+
+/**
+ * Retorna o número da semana da jornada (1-based) se o intervalo for Seg–Dom alinhado ao início.
+ * @param {string} startIso
+ * @param {string} endIso
+ * @param {string} startMondayIso
+ * @returns {number | null}
+ */
+export function getJourneyWeekNumber(startIso, endIso, startMondayIso) {
+  if (!isMondayToSunday(startIso, endIso)) return null;
+  const baseMs = parseIsoUtcNoon(startMondayIso);
+  const startMs = parseIsoUtcNoon(startIso);
+  if (baseMs === null || startMs === null) return null;
+  const diffDays = Math.round((startMs - baseMs) / 86400000);
+  if (diffDays < 0 || diffDays % 7 !== 0) return null;
+  return diffDays / 7 + 1;
+}
+
+/**
+ * Indica se uma missão semanal possui calendário especial (fora de uma janela padrão Seg–Dom).
+ * @param {{type: string, startDate?: string, endDate?: string}} mission
+ * @returns {boolean}
+ */
+export function isSpecialMission(mission) {
+  return mission.type === 'weekly' && !isMondayToSunday(mission.startDate || '', mission.endDate || '');
+}
+
+/**
+ * Formata uma chave YYYY-MM para rótulo curto em português (ex.: "Dez/26").
+ * @param {string} monthKey
+ * @returns {string}
+ */
+export function formatMonthYearBr(monthKey) {
+  const [year, monthStr] = String(monthKey || '').split('-');
+  const monthIndex = Number(monthStr) - 1;
+  if (!year || Number.isNaN(monthIndex) || !MONTH_SHORT[monthIndex]) return monthKey;
+  const short = MONTH_SHORT[monthIndex];
+  const capitalized = short.charAt(0).toUpperCase() + short.slice(1);
+  return `${capitalized}/${year.slice(-2)}`;
+}

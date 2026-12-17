@@ -365,6 +365,16 @@ body {
   color: var(--color-text-muted);
 }
 
+.pill--serra {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.pill--special {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 .badge--cloud {
   background: var(--color-success-soft);
   color: var(--color-success);
@@ -562,7 +572,7 @@ body {
   margin-left: 4px;
 }
 
-/* Incentivo expansível (trechos longos ou múltiplos) */
+/* Incentivo expansível com prévia visível */
 .mission-enc-details {
   border-left: 3px solid var(--color-bsgi-yellow);
   background: var(--color-bg);
@@ -573,14 +583,10 @@ body {
 .mission-enc-details__summary {
   list-style: none;
   cursor: pointer;
-  padding: 0.5rem 0.75rem;
+  padding: 0.55rem 0.75rem;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--color-bsgi-yellow-text);
+  flex-direction: column;
+  gap: 0.35rem;
   user-select: none;
 }
 
@@ -588,8 +594,54 @@ body {
   display: none;
 }
 
+.mission-enc-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mission-enc-preview__quote {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  font-style: italic;
+  color: var(--color-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mission-enc-preview__citation {
+  font-size: 0.74rem;
+  color: var(--color-text-subtle);
+}
+
+.mission-enc-details__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--color-bsgi-yellow-text);
+}
+
+.mission-enc-details__cta-open {
+  display: none;
+}
+
+.mission-enc-details[open] .mission-enc-preview,
+.mission-enc-details[open] .mission-enc-details__cta-closed {
+  display: none;
+}
+
+.mission-enc-details[open] .mission-enc-details__cta-open {
+  display: inline;
+}
+
 .mission-enc-details__chevron {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   transition: transform 0.2s ease;
   flex-shrink: 0;
 }
@@ -599,7 +651,7 @@ body {
 }
 
 .mission-enc-details__body {
-  padding: 0 0.75rem 0.65rem;
+  padding: 0.25rem 0.75rem 0.7rem;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -607,6 +659,25 @@ body {
 
 .mission-encouragement-item--multiline {
   white-space: pre-line;
+}
+
+/* Bloco de conexão com a Serra Gaúcha abaixo dos incentivos */
+.mission-serra-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0.55rem 0.75rem;
+  border-left: 3px solid #10b981;
+  background: #f0fdf9;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.mission-serra-box__text {
+  margin: 0;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: #064e3b;
 }
 
 /* Botão de check único (1 toque) */
@@ -905,6 +976,12 @@ body {
   gap: var(--space-3);
 }
 
+.mission-card--weekly {
+  border-color: #bfdbfe;
+  box-shadow: 0 4px 14px rgba(26, 86, 219, 0.08);
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+}
+
 .mission-card--completed {
   border-color: var(--color-success-border);
   background: linear-gradient(180deg, #ffffff 0%, var(--color-success-soft) 100%);
@@ -1129,11 +1206,212 @@ body {
   color: var(--color-text);
 }
 
-/* Painel Admin */
+/* Painel Admin: sub-abas, formulários recolhíveis, filtros e paginação */
 .admin-stack {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.admin-subnav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--color-surface);
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-subtab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.55rem 0.5rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-subtab:hover {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.admin-subtab.is-active {
+  background: var(--color-bsgi-blue-soft);
+  color: var(--color-bsgi-blue-dark);
+}
+
+.admin-subtab__count {
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.admin-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.admin-form-details {
+  padding: 0;
+  overflow: hidden;
+}
+
+.admin-form-details__summary {
+  list-style: none;
+  cursor: pointer;
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  user-select: none;
+}
+
+.admin-form-details__summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-form-details__chevron {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+
+.admin-form-details[open] .admin-form-details__chevron {
+  transform: rotate(180deg);
+}
+
+.admin-form-details__body {
+  padding: 0 var(--space-5) var(--space-5);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-4);
+}
+
+.admin-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-pill {
+  appearance: none;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.filter-pill:hover {
+  border-color: var(--color-bsgi-blue);
+  color: var(--color-text);
+}
+
+.filter-pill.is-active {
+  background: var(--color-bsgi-blue);
+  border-color: var(--color-bsgi-blue);
+  color: #ffffff;
+}
+
+.admin-toolbar__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.form-input--compact {
+  padding: 0.45rem 0.7rem;
+  font-size: 0.85rem;
+  flex: 1;
+  min-width: 140px;
+}
+
+.pager-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0.55rem 0.75rem;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--space-3);
+}
+
+.pager-bar__info {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.pager-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.item-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-mission-meta--serra {
+  color: #065f46;
+}
+
+.admin-enc-accordion {
+  margin-top: var(--space-1);
+  border-top: 1px dashed var(--color-border-strong);
+  padding-top: var(--space-2);
+}
+
+.admin-enc-accordion__summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  user-select: none;
+}
+
+.admin-enc-accordion__summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-enc-accordion__chevron {
+  font-size: 0.72rem;
+  transition: transform 0.2s ease;
+}
+
+.admin-enc-accordion[open] .admin-enc-accordion__chevron {
+  transform: rotate(180deg);
 }
 
 .token-list,
