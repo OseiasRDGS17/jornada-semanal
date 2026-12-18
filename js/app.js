@@ -714,10 +714,25 @@ function bindEvents() {
 }
 
 /**
+ * Registra o Service Worker mínimo em segundo plano para permitir instalação opcional como app.
+ * @returns {Promise<void>}
+ */
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+  try {
+    await navigator.serviceWorker.register('./sw.js', { scope: './' });
+  } catch {
+    // Falha silenciosa: o app segue funcionando normalmente como site.
+  }
+}
+
+/**
  * Inicialização principal da aplicação.
  * @returns {Promise<void>}
  */
 async function bootstrap() {
+  registerServiceWorker();
   await dataService.init();
   ui.applyConfigAndUnlock({ cloudMode: dataService.isCloudMode() });
   bindEvents();
