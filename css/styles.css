@@ -528,7 +528,7 @@ body {
 /* Botão expansível "Dia de hoje" (Leitura do Dia) */
 .daily-reading-card {
   background: var(--color-surface);
-  border: 1px solid #fde68a;
+  border: 1px solid rgba(245, 175, 61, 0.45);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
@@ -539,9 +539,9 @@ body {
   cursor: pointer;
   padding: 0.9rem var(--space-4);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
   background: linear-gradient(135deg, var(--color-bsgi-yellow-soft) 0%, #ffffff 100%);
   user-select: none;
 }
@@ -550,17 +550,26 @@ body {
   display: none;
 }
 
+.daily-reading-card__summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .daily-reading-card__summary-left {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .daily-reading-card__title-btn {
+  font-family: var(--font-display);
   font-size: 0.92rem;
   font-weight: 700;
-  color: var(--color-text);
+  color: var(--color-bsgi-navy);
 }
 
 .daily-reading-card__date {
@@ -568,10 +577,46 @@ body {
   color: var(--color-text-muted);
 }
 
-.daily-reading-card__chevron {
-  font-size: 0.78rem;
+.daily-reading-card__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
   font-weight: 600;
-  color: var(--color-bsgi-yellow-text);
+  color: var(--color-bsgi-gold-text);
+  flex-shrink: 0;
+}
+
+.daily-reading-card__cta-open {
+  display: none;
+}
+
+.daily-reading-card__preview {
+  margin: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.daily-reading-card[open] .daily-reading-card__preview,
+.daily-reading-card[open] .daily-reading-card__cta-closed {
+  display: none;
+}
+
+.daily-reading-card[open] .daily-reading-card__cta-open {
+  display: inline;
+}
+
+.daily-reading-card__chevron {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-bsgi-gold-text);
   transition: transform 0.2s ease;
   flex-shrink: 0;
 }
@@ -582,7 +627,7 @@ body {
 
 .daily-reading-card__body {
   padding: var(--space-4);
-  border-top: 1px solid #fef3c7;
+  border-top: 1px solid rgba(245, 175, 61, 0.28);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -590,9 +635,10 @@ body {
 
 .daily-reading-card__heading {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 0.98rem;
   font-weight: 700;
-  color: var(--color-text);
+  color: var(--color-bsgi-navy);
 }
 
 .daily-reading-card__content {

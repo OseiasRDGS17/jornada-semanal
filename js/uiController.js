@@ -482,12 +482,19 @@ export class UIController {
     this.el.dailyReadingContainer.innerHTML = `
       <details class="daily-reading-card">
         <summary class="daily-reading-card__summary">
-          <div class="daily-reading-card__summary-left">
-            <span class="pill pill--yellow">Dia de hoje</span>
-            <span class="daily-reading-card__title-btn">Leitura opcional</span>
-            <span class="daily-reading-card__date">(${formattedDate})</span>
+          <div class="daily-reading-card__summary-top">
+            <div class="daily-reading-card__summary-left">
+              <span class="pill pill--yellow">Dia de hoje</span>
+              <span class="daily-reading-card__title-btn">Leitura opcional</span>
+              <span class="daily-reading-card__date">(${formattedDate})</span>
+            </div>
+            <div class="daily-reading-card__toggle">
+              <span class="daily-reading-card__cta-closed">Ler completo</span>
+              <span class="daily-reading-card__cta-open">Recolher</span>
+              <span class="daily-reading-card__chevron" aria-hidden="true">▼</span>
+            </div>
           </div>
-          <span class="daily-reading-card__chevron" aria-hidden="true">▼</span>
+          <p class="daily-reading-card__preview">${escapeHtml(reading.content)}</p>
         </summary>
         <div class="daily-reading-card__body">
           ${reading.title ? `<h3 class="daily-reading-card__heading">${escapeHtml(reading.title)}</h3>` : ''}
